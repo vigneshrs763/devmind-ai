@@ -3,29 +3,34 @@ import {
   GITHUB_PROFILE_DEMO,
   LANGUAGE_BREAKDOWN,
   MONTHLY_COMMIT_TREND,
+  WEEKLY_ACTIVITY_DATA,
   generateContributionHeatmap,
 } from '../data/demoData';
-import { API_ENDPOINTS, apiRequest, isLiveApiEnabled } from './apiClient';
+import { API_ENDPOINTS, apiRequest } from './apiClient';
 
-// Keeps GitHub REST API integration cleanly decoupled from demo preview data.
-export async function fetchGitHubIntelligence() {
-  if (isLiveApiEnabled()) {
-    const [profile, repositories, contributions] = await Promise.all([
-      apiRequest(API_ENDPOINTS.github.profile),
-      apiRequest(API_ENDPOINTS.github.repos),
-      apiRequest(API_ENDPOINTS.github.contributions),
-    ]);
-    return { source: 'live-api', profile, repositories, contributions };
+export const DEFAULT_GITHUB_USERNAME = 'vigneshrs763';
+
+// Fetches real GitHub REST API data via our Express proxy (/api/github/intelligence).
+export async function fetchGitHubIntelligence(username = DEFAULT_GITHUB_USERNAME, { refresh = false } = {}) {
+  const clean = (username || DEFAULT_GITHUB_USERNAME).trim();
+  try {
+    const query = new URLSearchParams({ username: clean });
+    if (refresh) query.set('refresh', 'true');
+    const data = await apiRequest(`/github/intelligence?${query.toString()}`);
+    return data;
+  } catch (err) {
+    return {
+      source: 'demo-fallback',
+      error: err.message,
+      profile: GITHUB_PROFILE_DEMO,
+      repositories: DEMO_REPOSITORIES,
+      languages: LANGUAGE_BREAKDOWN,
+      weeklyActivity: WEEKLY_ACTIVITY_DATA,
+      monthlyCommits: MONTHLY_COMMIT_TREND,
+      heatmap: generateContributionHeatmap(26),
+      recentEvents: [],
+    };
   }
-
-  return {
-    source: 'demo-data',
-    profile: GITHUB_PROFILE_DEMO,
-    repositories: DEMO_REPOSITORIES,
-    languages: LANGUAGE_BREAKDOWN,
-    monthlyCommits: MONTHLY_COMMIT_TREND,
-    heatmap: generateContributionHeatmap(26),
-  };
 }
 
 export function getGitHubOAuthUrl() {

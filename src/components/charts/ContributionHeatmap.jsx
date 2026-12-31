@@ -54,11 +54,11 @@ export function ContributionHeatmap({ matrix, compact = false }) {
         <div className="min-h-[18px] font-mono">
           {hovered ? (
             <span>
-              <span className="text-white font-medium">{hovered.count} contributions</span> in week{' '}
-              {hovered.week + 1} (demo)
+              <span className="text-white font-medium">{hovered.count} event(s)</span>{' '}
+              {hovered.date ? `on ${hovered.date}` : `in week ${hovered.week + 1}`}
             </span>
           ) : (
-            <span>Hover any cell to inspect simulated activity</span>
+            <span>Hover any cell to inspect activity</span>
           )}
         </div>
         <div className="flex items-center gap-1.5">

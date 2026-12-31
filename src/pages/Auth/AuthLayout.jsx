@@ -27,24 +27,24 @@ export function AuthLayout({ title, subtitle, children }) {
             Build faster with clarity across code, commits, and architecture.
           </h2>
           <p className="text-sm text-slate-400 leading-relaxed">
-            This frontend preview uses client-side validation and demo state only. Authentication
-            will connect to Node.js, Express, MongoDB, and GitHub OAuth in the backend phase.
+            Your DevMind AI account, tasks, goals, chats, code analyses, project plans, and reports
+            persist securely in MongoDB Atlas with bcrypt password hashing and httpOnly JWT sessions.
           </p>
 
           <div className="rounded-2xl border border-white/[0.08] bg-[#151C2C]/80 p-4 flex items-start gap-3">
             <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
             <div>
-              <p className="text-xs font-semibold text-white">No real credentials stored</p>
+              <p className="text-xs font-semibold text-white">Security-first architecture</p>
               <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                Form submissions validate inputs locally and open the clearly labeled demo
-                workspace. Passwords are never saved or transmitted.
+                Passwords are salted and hashed with bcrypt before storage, and API secrets remain
+                strictly inside your backend <code className="font-mono text-cyan-300">server/.env</code>.
               </p>
             </div>
           </div>
         </div>
 
         <p className="text-xs text-slate-500">
-          © {new Date().getFullYear()} DevMind AI • Frontend Architecture Preview
+          © {new Date().getFullYear()} DevMind AI • Full-Stack Developer Workspace
         </p>
       </div>
 

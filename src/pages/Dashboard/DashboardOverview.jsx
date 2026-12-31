@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Sparkles,
@@ -28,6 +28,7 @@ import {
   generateContributionHeatmap,
 } from '../../data/demoData';
 import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { DEFAULT_GITHUB_USERNAME, fetchGitHubIntelligence } from '../../services/githubService';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -38,10 +39,23 @@ export default function DashboardOverview() {
   const [activityMetric, setActivityMetric] = useState('commits');
   const [syncing, setSyncing] = useState(false);
   const [liveSummary, setLiveSummary] = useState(null);
+  const [ghData, setGhData] = useState(null);
 
   const useLiveDb = isAuthenticated && backendStatus.dbConnected;
+  const targetGithubUser = user?.githubUsername || DEFAULT_GITHUB_USERNAME;
+  const fallbackHeatmap = useMemo(() => generateContributionHeatmap(24), []);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    let active = true;
+    fetchGitHubIntelligence(targetGithubUser).then((res) => {
+      if (active) setGhData(res);
+    });
+    return () => {
+      active = false;
+    };
+  }, [targetGithubUser]);
+
+  useEffect(() => {
     if (!useLiveDb) return;
     let active = true;
     apiRequest(API_ENDPOINTS.workspace.summary)
@@ -54,18 +68,82 @@ export default function DashboardOverview() {
     };
   }, [useLiveDb]);
 
-  const heatmap = useMemo(() => generateContributionHeatmap(24), []);
+  const isGhLive = ghData?.source === 'github-live-api';
 
-  const handleRefreshDemo = () => {
+  const kpiStats = useMemo(() => {
+    if (!isGhLive && !liveSummary) return DEMO_KPI_STATS;
+    return [
+      {
+        id: 'repos',
+        label: 'Total Repositories',
+        value: isGhLive ? ghData.profile.publicRepos : DEMO_KPI_STATS[0].value,
+        suffix: '',
+        delta: isGhLive ? `@${ghData.profile.username} live` : '+4 this month',
+        trend: 'up',
+        icon: 'FolderGit2',
+        accent: 'purple',
+      },
+      {
+        id: 'contributions',
+        label: isGhLive ? 'Stars & Recent Commits' : 'Total Contributions',
+        value: isGhLive
+          ? ghData.profile.totalStars + (ghData.profile.recentCommits || 0)
+          : DEMO_KPI_STATS[1].value,
+        suffix: '',
+        delta: isGhLive
+          ? `${ghData.profile.totalStars} stars • ${ghData.profile.recentCommits || 0} recent pushes`
+          : '+18.4% vs last quarter',
+        trend: 'up',
+        icon: 'GitCommitHorizontal',
+        accent: 'cyan',
+      },
+      {
+        id: 'streak',
+        label: 'Current Coding Streak',
+        value: isGhLive ? ghData.profile.currentStreak : DEMO_KPI_STATS[2].value,
+        suffix: ' days',
+        delta: isGhLive ? 'From recent GitHub events' : 'Personal best: 38 days',
+        trend: 'up',
+        icon: 'Flame',
+        accent: 'amber',
+      },
+      {
+        id: 'score',
+        label: 'Developer Score',
+        value: liveSummary?.productivityScore ?? DEMO_KPI_STATS[3].value,
+        suffix: '/100',
+        delta: useLiveDb
+          ? `${liveSummary?.counts?.tasksCompleted ?? 0}/${liveSummary?.counts?.tasksTotal ?? 0} DB tasks done`
+          : '+6 pts this week',
+        trend: 'up',
+        icon: 'Sparkles',
+        accent: 'emerald',
+      },
+    ];
+  }, [ghData, isGhLive, liveSummary, useLiveDb]);
+
+  const weeklyChartData = isGhLive ? ghData.weeklyActivity : WEEKLY_ACTIVITY_DATA;
+  const languagesData = isGhLive ? ghData.languages : LANGUAGE_BREAKDOWN;
+  const reposData = isGhLive ? ghData.repositories.slice(0, 6) : DEMO_REPOSITORIES.slice(0, 6);
+  const heatmapData = isGhLive ? ghData.heatmap : fallbackHeatmap;
+
+  const handleRefresh = async () => {
     setSyncing(true);
-    window.setTimeout(() => {
-      setSyncing(false);
-      showToast({
-        title: 'Demo telemetry refreshed',
-        description: 'Connect GitHub OAuth & Express API for live repository sync.',
-        type: 'info',
-      });
-    }, 550);
+    const [ghRes] = await Promise.all([
+      fetchGitHubIntelligence(targetGithubUser, { refresh: true }),
+      useLiveDb
+        ? apiRequest(API_ENDPOINTS.workspace.summary)
+            .then((res) => setLiveSummary(res))
+            .catch(() => {})
+        : Promise.resolve(),
+    ]);
+    setGhData(ghRes);
+    setSyncing(false);
+    showToast({
+      title: ghRes.source === 'github-live-api' ? `Synced @${targetGithubUser}` : 'Refreshed preview data',
+      description: useLiveDb ? 'Updated live MongoDB & GitHub metrics.' : 'GitHub public data updated.',
+      type: 'success',
+    });
   };
 
   return (
@@ -73,28 +151,31 @@ export default function DashboardOverview() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex flex-wrap items-center gap-2 mb-2">
             <Badge tone={useLiveDb ? 'emerald' : 'cyan'}>
-              {useLiveDb ? 'MongoDB Connected' : 'Demo Data Preview'}
+              {useLiveDb ? 'MongoDB Connected' : 'Demo Workspace'}
             </Badge>
-            <span className="text-[11px] font-mono text-slate-500">
-              {useLiveDb
-                ? `DB: ${backendStatus.database} • ${liveSummary?.counts?.tasksTotal ?? 0} tasks saved`
-                : 'API Sync: Not connected'}
-            </span>
+            <Badge tone={isGhLive ? 'emerald' : 'amber'}>
+              {isGhLive ? `GitHub Live (@${ghData.profile.username})` : 'GitHub Preview'}
+            </Badge>
+            {useLiveDb && (
+              <span className="text-[11px] font-mono text-slate-500">
+                DB: {backendStatus.database} • {liveSummary?.counts?.tasksTotal ?? 0} tasks
+              </span>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             Welcome back, {isAuthenticated ? user.name : 'Developer'}!
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Here is your unified snapshot across repositories, code quality, and coding cadence.
+            Unified snapshot across your real GitHub repositories, code intelligence, and MongoDB workspace.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button variant="secondary" size="sm" loading={syncing} onClick={handleRefreshDemo}>
+          <Button variant="secondary" size="sm" loading={syncing} onClick={handleRefresh}>
             <RefreshCw className="h-3.5 w-3.5" />
-            Refresh Preview
+            Sync Live Data
           </Button>
           <Button size="sm" onClick={() => navigate('/assistant')}>
             <Bot className="h-3.5 w-3.5" />
@@ -105,7 +186,7 @@ export default function DashboardOverview() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {DEMO_KPI_STATS.map((stat) => (
+        {kpiStats.map((stat) => (
           <KpiCard key={stat.id} stat={stat} />
         ))}
       </div>
@@ -120,7 +201,9 @@ export default function DashboardOverview() {
                 GitHub Activity
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Simulated 24-week contribution matrix and weekly commit velocity
+                {isGhLive
+                  ? `Public activity heatmap & weekday distribution for @${ghData.profile.username}`
+                  : '24-week contribution matrix and weekly commit velocity'}
               </p>
             </div>
             <div className="inline-flex rounded-xl border border-white/10 bg-[#0B0F1A] p-1 text-xs">
@@ -142,7 +225,7 @@ export default function DashboardOverview() {
           </div>
 
           <ActivityAreaChart
-            data={WEEKLY_ACTIVITY_DATA}
+            data={weeklyChartData}
             dataKey={activityMetric}
             xKey="day"
             color={activityMetric === 'commits' ? '#8B5CF6' : '#06B6D4'}
@@ -150,7 +233,7 @@ export default function DashboardOverview() {
           />
 
           <div className="pt-4 border-t border-white/[0.06]">
-            <ContributionHeatmap matrix={heatmap} />
+            <ContributionHeatmap matrix={heatmapData} />
           </div>
         </Card>
 
@@ -158,22 +241,30 @@ export default function DashboardOverview() {
           <div>
             <h2 className="text-base font-semibold text-white">Programming Languages</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Distribution across active demo repositories
+              {isGhLive
+                ? `Primary languages across ${ghData.repositories.length} GitHub repos`
+                : 'Distribution across active demo repositories'}
             </p>
           </div>
-          <LanguageDonutChart data={LANGUAGE_BREAKDOWN} />
+          <LanguageDonutChart data={languagesData} />
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/[0.06] text-center">
             <div className="rounded-xl bg-[#0B0F1A]/80 p-2.5 border border-white/[0.05]">
               <p className="text-[10px] text-slate-500">Top Lang</p>
-              <p className="text-xs font-semibold text-white mt-0.5">TypeScript</p>
+              <p className="text-xs font-semibold text-white mt-0.5 truncate">
+                {languagesData[0]?.name || '—'}
+              </p>
             </div>
             <div className="rounded-xl bg-[#0B0F1A]/80 p-2.5 border border-white/[0.05]">
-              <p className="text-[10px] text-slate-500">Weekly Commits</p>
-              <p className="text-xs font-semibold text-cyan-300 mt-0.5 font-mono">119</p>
+              <p className="text-[10px] text-slate-500">Total Stars</p>
+              <p className="text-xs font-semibold text-cyan-300 mt-0.5 font-mono">
+                {isGhLive ? ghData.profile.totalStars : 1023}
+              </p>
             </div>
             <div className="rounded-xl bg-[#0B0F1A]/80 p-2.5 border border-white/[0.05]">
-              <p className="text-[10px] text-slate-500">PRs Merged</p>
-              <p className="text-xs font-semibold text-emerald-300 mt-0.5 font-mono">14</p>
+              <p className="text-[10px] text-slate-500">Followers</p>
+              <p className="text-xs font-semibold text-emerald-300 mt-0.5 font-mono">
+                {isGhLive ? ghData.profile.followers : 618}
+              </p>
             </div>
           </div>
         </Card>
@@ -186,7 +277,7 @@ export default function DashboardOverview() {
             <div>
               <h2 className="text-base font-semibold text-white">Developer Productivity</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Weekly focus hours vs completed engineering tasks (demo)
+                Activity estimate vs completed focus blocks
               </p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => navigate('/productivity')}>
@@ -194,17 +285,7 @@ export default function DashboardOverview() {
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </div>
-          <ProductivityBarChart data={WEEKLY_ACTIVITY_DATA} height={235} />
-          <div className="flex items-center gap-4 text-xs text-slate-400">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-violet-500" />
-              Focus Hours (42.5h total)
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-cyan-500" />
-              Tasks Done (39 total)
-            </span>
-          </div>
+          <ProductivityBarChart data={weeklyChartData} height={235} />
         </Card>
 
         <Card className="xl:col-span-6 space-y-4">
@@ -215,7 +296,7 @@ export default function DashboardOverview() {
                 AI Insights
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Sample personalized recommendations (simulated preview)
+                Personalized workspace highlights
               </p>
             </div>
             <Button variant="ghost" size="sm" onClick={() => navigate('/reports')}>
@@ -249,9 +330,11 @@ export default function DashboardOverview() {
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-white">Repository Overview</h2>
+            <h2 className="text-lg font-semibold text-white">
+              {isGhLive ? `Recent Repositories (@${ghData.profile.username})` : 'Repository Overview'}
+            </h2>
             <p className="text-xs text-slate-400">
-              Highlighted repositories from your preview workspace
+              {isGhLive ? 'Live from GitHub REST API — click any repo to open on GitHub' : 'Preview repositories'}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -266,20 +349,8 @@ export default function DashboardOverview() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {DEMO_REPOSITORIES.slice(0, 6).map((repo) => (
-            <RepoCard
-              key={repo.id}
-              repo={repo}
-              onInspect={(r) => {
-                showToast({
-                  title: `Inspecting ${r.name}`,
-                  description: 'Opened repository intelligence preview.',
-                  type: 'info',
-                  duration: 2000,
-                });
-                navigate('/github');
-              }}
-            />
+          {reposData.map((repo) => (
+            <RepoCard key={repo.id} repo={repo} />
           ))}
         </div>
       </section>

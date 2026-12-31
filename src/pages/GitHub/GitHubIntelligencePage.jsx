@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Github,
   Users,
@@ -11,6 +11,8 @@ import {
   Building2,
   ExternalLink,
   Search,
+  RefreshCw,
+  Activity,
 } from 'lucide-react';
 import { PageTransition } from '../../components/common/PageTransition';
 import { Card } from '../../components/common/Card';
@@ -21,35 +23,68 @@ import { RepoCard } from '../../components/dashboard/RepoCard';
 import { ContributionHeatmap } from '../../components/charts/ContributionHeatmap';
 import { LanguageDonutChart } from '../../components/charts/LanguageDonutChart';
 import { ActivityAreaChart } from '../../components/charts/ActivityAreaChart';
-import { fetchGitHubIntelligence, getGitHubOAuthUrl } from '../../services/githubService';
+import { DEFAULT_GITHUB_USERNAME, fetchGitHubIntelligence } from '../../services/githubService';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { getInitials } from '../../utils/cn';
 
 export default function GitHubIntelligencePage() {
+  const { user, isAuthenticated, backendStatus, updateProfile } = useAuth();
   const { showToast } = useToast();
+
+  const initialUsername = user?.githubUsername || DEFAULT_GITHUB_USERNAME;
+  const [usernameInput, setUsernameInput] = useState(initialUsername);
+  const [activeUsername, setActiveUsername] = useState(initialUsername);
   const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState('');
   const [langFilter, setLangFilter] = useState('All');
 
-  useEffect(() => {
-    let active = true;
-    fetchGitHubIntelligence().then((res) => {
-      if (active) setData(res);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const loadGitHub = useCallback(
+    async (targetUser, refresh = false) => {
+      if (refresh) setRefreshing(true);
+      else setLoading(true);
+      const res = await fetchGitHubIntelligence(targetUser, { refresh });
+      setData(res);
+      setLoading(false);
+      setRefreshing(false);
+      if (res.source === 'demo-fallback' && res.error) {
+        showToast({
+          title: 'GitHub live sync failed — showing preview',
+          description: res.error,
+          type: 'error',
+        });
+      }
+      return res;
+    },
+    [showToast]
+  );
 
-  const handleConnectGitHub = () => {
-    showToast({
-      title: 'GitHub OAuth Integration Ready',
-      description: `Backend endpoint target: ${getGitHubOAuthUrl()}. Enable VITE_ENABLE_LIVE_API after deploying Express.`,
-      type: 'info',
-      duration: 4600,
-    });
+  useEffect(() => {
+    loadGitHub(activeUsername, false);
+  }, [activeUsername, loadGitHub]);
+
+  const handleSyncUsername = async (e) => {
+    e.preventDefault();
+    const clean = usernameInput.trim().replace(/^@/, '');
+    if (!clean) return;
+    setActiveUsername(clean);
+    setLangFilter('All');
+    const res = await loadGitHub(clean, true);
+    if (res.source === 'github-live-api') {
+      if (isAuthenticated && backendStatus.dbConnected) {
+        await updateProfile({ githubUsername: clean }).catch(() => {});
+      }
+      showToast({
+        title: `Synced @${clean} from GitHub`,
+        description: `${res.profile.publicRepos} public repositories loaded.`,
+        type: 'success',
+      });
+    }
   };
 
-  if (!data) {
+  if (loading && !data) {
     return (
       <div className="space-y-5">
         <Skeleton className="h-24 w-full" />
@@ -64,13 +99,30 @@ export default function GitHubIntelligencePage() {
     );
   }
 
-  const { profile, repositories, languages, monthlyCommits, heatmap } = data;
-  const languageOptions = ['All', ...new Set(repositories.map((r) => r.language))];
+  const {
+    profile,
+    repositories = [],
+    languages = [],
+    monthlyCommits = [],
+    monthlyReposUpdated,
+    heatmap = [],
+    recentEvents = [],
+    source,
+    syncedAt,
+  } = data;
+
+  const isLive = source === 'github-live-api';
+  const chartData = monthlyReposUpdated || monthlyCommits;
+  const chartTitle = monthlyReposUpdated
+    ? 'Repositories Updated (Last 6 Months)'
+    : 'Recent Commit Activity (Last 6 Months)';
+
+  const languageOptions = ['All', ...new Set(repositories.map((r) => r.language).filter(Boolean))].slice(0, 7);
 
   const filteredRepos = repositories.filter((repo) => {
     const matchesText =
       repo.name.toLowerCase().includes(filter.toLowerCase()) ||
-      repo.description.toLowerCase().includes(filter.toLowerCase());
+      (repo.description || '').toLowerCase().includes(filter.toLowerCase());
     const matchesLang = langFilter === 'All' || repo.language === langFilter;
     return matchesText && matchesLang;
   });
@@ -78,21 +130,40 @@ export default function GitHubIntelligencePage() {
   return (
     <PageTransition className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <h1 className="text-2xl font-bold tracking-tight text-white">GitHub Intelligence</h1>
-            <Badge tone="cyan">Demo Snapshot</Badge>
+            <Badge tone={isLive ? 'emerald' : 'amber'}>
+              {isLive ? 'GitHub Live API' : 'Fallback Preview'}
+            </Badge>
+            {syncedAt && (
+              <span className="text-[11px] font-mono text-slate-500">
+                Synced {new Date(syncedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
           </div>
           <p className="text-sm text-slate-400">
-            Repository telemetry, contribution cadence, and language mastery prepared for GitHub REST API.
+            Live public repositories, stars, forks, language breakdown, and activity from GitHub REST API.
           </p>
         </div>
 
-        <Button onClick={handleConnectGitHub}>
-          <Github className="h-4 w-4" />
-          Connect GitHub
-        </Button>
+        <form onSubmit={handleSyncUsername} className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Github className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={usernameInput}
+              onChange={(e) => setUsernameInput(e.target.value)}
+              placeholder="GitHub username"
+              className="h-9 w-48 rounded-xl border border-white/10 bg-[#101522] pl-9 pr-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
+            />
+          </div>
+          <Button type="submit" size="sm" loading={refreshing}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Sync GitHub
+          </Button>
+        </form>
       </div>
 
       {/* Profile Overview Card */}
@@ -100,14 +171,33 @@ export default function GitHubIntelligencePage() {
         <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-cyan-500/10 blur-3xl" />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="flex items-start gap-4">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl accent-gradient-bg text-xl font-bold text-white shadow-glow shrink-0">
-              AM
-            </div>
+            {profile.avatarUrl ? (
+              <img
+                src={profile.avatarUrl}
+                alt={profile.displayName}
+                className="h-16 w-16 rounded-2xl border border-white/15 shadow-glow object-cover shrink-0"
+              />
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl accent-gradient-bg text-xl font-bold text-white shadow-glow shrink-0">
+                {getInitials(profile.displayName)}
+              </div>
+            )}
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-lg font-bold text-white">{profile.displayName}</h2>
-                <span className="text-xs font-mono text-cyan-300">@{profile.username}</span>
-                <Badge tone="slate">Not OAuth Verified</Badge>
+                {profile.htmlUrl ? (
+                  <a
+                    href={profile.htmlUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-mono text-cyan-300 hover:underline"
+                  >
+                    @{profile.username}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : (
+                  <span className="text-xs font-mono text-cyan-300">@{profile.username}</span>
+                )}
               </div>
               <p className="mt-1 text-sm text-slate-400 max-w-xl">{profile.bio}</p>
               <div className="mt-2.5 flex flex-wrap items-center gap-4 text-xs text-slate-400">
@@ -151,8 +241,8 @@ export default function GitHubIntelligencePage() {
         {[
           { label: 'Total Stars', value: profile.totalStars.toLocaleString(), icon: Star, color: 'text-amber-400' },
           { label: 'Total Forks', value: profile.totalForks, icon: GitFork, color: 'text-cyan-400' },
-          { label: 'PRs Merged', value: profile.pullRequestsMerged, icon: GitPullRequest, color: 'text-violet-400' },
-          { label: 'Reviews Completed', value: profile.codeReviewsCompleted, icon: CheckCircle2, color: 'text-emerald-400' },
+          { label: 'Recent PR Events', value: profile.pullRequestsMerged, icon: GitPullRequest, color: 'text-violet-400' },
+          { label: 'Recent Push Commits', value: profile.recentCommits ?? profile.codeReviewsCompleted, icon: CheckCircle2, color: 'text-emerald-400' },
         ].map((metric) => {
           const Icon = metric.icon;
           return (
@@ -169,18 +259,22 @@ export default function GitHubIntelligencePage() {
         })}
       </div>
 
-      {/* Heatmap + Charts */}
+      {/* Heatmap + Languages */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <Card className="xl:col-span-7 space-y-5">
           <div>
-            <h3 className="text-base font-semibold text-white">Commit Activity (6 Months)</h3>
+            <h3 className="text-base font-semibold text-white">{chartTitle}</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Monthly commit volume trend across demo repositories
+              {isLive
+                ? `Computed directly from GitHub public data for @${profile.username}`
+                : 'Preview activity trend'}
             </p>
           </div>
-          <ActivityAreaChart data={monthlyCommits} dataKey="commits" xKey="month" color="#06B6D4" height={220} />
+          <ActivityAreaChart data={chartData} dataKey="commits" xKey="month" color="#06B6D4" height={220} />
           <div className="pt-4 border-t border-white/[0.06]">
-            <h4 className="text-xs font-semibold text-slate-300 mb-3">Contribution Heatmap</h4>
+            <h4 className="text-xs font-semibold text-slate-300 mb-3">
+              Public Activity Heatmap (Last 26 Weeks)
+            </h4>
             <ContributionHeatmap matrix={heatmap} />
           </div>
         </Card>
@@ -189,15 +283,32 @@ export default function GitHubIntelligencePage() {
           <div>
             <h3 className="text-base font-semibold text-white">Most-Used Languages</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Calculated from demo repository byte distribution
+              Share of primary languages across {repositories.length} repositories
             </p>
           </div>
           <LanguageDonutChart data={languages} />
-          <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3.5 text-xs text-slate-300 leading-relaxed">
-            <strong className="text-white">OAuth Contract Ready:</strong> Server route proxies{' '}
-            <code className="font-mono text-cyan-300">/api/github/*</code> so tokens never touch
-            browser storage.
-          </div>
+          {recentEvents.length > 0 && (
+            <div className="pt-3 border-t border-white/[0.06] space-y-2">
+              <p className="text-xs font-semibold text-white flex items-center gap-1.5">
+                <Activity className="h-3.5 w-3.5 text-cyan-400" />
+                Recent Public Events
+              </p>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto scrollbar-thin pr-1">
+                {recentEvents.slice(0, 5).map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="flex items-center justify-between gap-2 text-[11px] rounded-lg bg-[#0B0F1A]/80 px-2.5 py-1.5 border border-white/[0.05]"
+                  >
+                    <span className="truncate text-slate-300">
+                      <span className="text-cyan-300 font-mono">{evt.repo.split('/')[1] || evt.repo}</span>{' '}
+                      — {evt.message}
+                    </span>
+                    <span className="text-slate-500 shrink-0">{evt.time}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
       </div>
 
@@ -205,7 +316,9 @@ export default function GitHubIntelligencePage() {
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-lg font-semibold text-white">Repository Performance</h3>
+            <h3 className="text-lg font-semibold text-white">
+              Repositories ({filteredRepos.length})
+            </h3>
             <p className="text-xs text-slate-400">Filter by name or programming language</p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -240,17 +353,7 @@ export default function GitHubIntelligencePage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredRepos.map((repo) => (
-            <RepoCard
-              key={repo.id}
-              repo={repo}
-              onInspect={(r) =>
-                showToast({
-                  title: `${r.name} • Health ${r.health}/100`,
-                  description: `${r.weeklyCommits} simulated commits this week (${r.stars} stars, ${r.forks} forks).`,
-                  type: 'info',
-                })
-              }
-            />
+            <RepoCard key={repo.id} repo={repo} />
           ))}
         </div>
         {filteredRepos.length === 0 && (

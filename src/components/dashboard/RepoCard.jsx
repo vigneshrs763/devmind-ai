@@ -9,7 +9,18 @@ export function RepoCard({ repo, onInspect }) {
       <div>
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h4 className="text-sm font-semibold text-white truncate font-mono">{repo.name}</h4>
+            {repo.htmlUrl ? (
+              <a
+                href={repo.htmlUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="text-sm font-semibold text-white hover:text-[var(--accent-secondary)] truncate font-mono block transition-colors"
+              >
+                {repo.name}
+              </a>
+            ) : (
+              <h4 className="text-sm font-semibold text-white truncate font-mono">{repo.name}</h4>
+            )}
             <p className="mt-1 text-xs text-slate-400 line-clamp-2 leading-relaxed">
               {repo.description}
             </p>
@@ -44,7 +55,17 @@ export function RepoCard({ repo, onInspect }) {
 
       <div className="mt-4 pt-3 border-t border-white/[0.06] flex items-center justify-between text-[11px]">
         <span className="text-slate-500">Updated {repo.updated}</span>
-        {onInspect && (
+        {repo.htmlUrl ? (
+          <a
+            href={repo.htmlUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-[var(--accent-secondary)] hover:underline"
+          >
+            GitHub
+            <ArrowUpRight className="h-3 w-3" />
+          </a>
+        ) : onInspect ? (
           <button
             type="button"
             onClick={() => onInspect(repo)}
@@ -53,7 +74,7 @@ export function RepoCard({ repo, onInspect }) {
             Inspect
             <ArrowUpRight className="h-3 w-3" />
           </button>
-        )}
+        ) : null}
       </div>
     </Card>
   );
