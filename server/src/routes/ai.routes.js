@@ -3,6 +3,12 @@ import { ChatSession } from '../models/ChatSession.js';
 import { CodeAnalysis } from '../models/CodeAnalysis.js';
 import { ProjectPlan } from '../models/ProjectPlan.js';
 import { requireAuth, requireDatabase } from '../middleware/auth.js';
+import {
+  analyzeCodeWithGemini,
+  chatWithGemini,
+  generateProjectPlanWithGemini,
+  isGeminiConfigured,
+} from '../services/geminiService.js';
 
 const router = Router();
 router.use(requireDatabase, requireAuth);
@@ -93,29 +99,17 @@ router.post('/assistant/chat', async (req, res, next) => {
       session.title = String(prompt).trim().slice(0, 40);
     }
 
+    const historySnapshot = [...session.messages];
     const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     session.messages.push({ role: 'user', content: String(prompt).trim(), timestamp: nowLabel });
 
     let reply;
-    if (process.env.GEMINI_API_KEY) {
-      const geminiRes = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `You are DevMind AI, a concise senior software engineer. ${prompt}` }] }],
-          }),
-        }
-      );
-      if (geminiRes.ok) {
-        const data = await geminiRes.json();
-        const text =
-          data?.candidates?.[0]?.content?.parts?.[0]?.text ||
-          'No response returned from Gemini API.';
-        reply = { isSimulation: false, content: text };
-      } else {
-        reply = buildSimulationReply(prompt);
+    if (isGeminiConfigured()) {
+      try {
+        reply = await chatWithGemini({ prompt, history: historySnapshot });
+      } catch (geminiErr) {
+        console.error('[Gemini Chat Error]', geminiErr.message);
+        return res.status(502).json({ error: `Gemini AI error: ${geminiErr.message}` });
       }
     } else {
       reply = buildSimulationReply(prompt);
@@ -132,6 +126,40 @@ router.post('/assistant/chat', async (req, res, next) => {
     res.json({ session, reply: assistantMsg });
   } catch (err) {
     next(err);
+  }
+});
+
+// --- Real Gemini Code Analysis ---
+router.post('/code/analyze', async (req, res, next) => {
+  try {
+    const { code, language, analysisType, fileName = 'snippet.js' } = req.body || {};
+    if (!code?.trim() || !language || !analysisType) {
+      return res.status(400).json({ error: 'Code, language, and analysisType are required.' });
+    }
+    if (!isGeminiConfigured()) {
+      return res.status(501).json({
+        error: 'GEMINI_API_KEY is not configured in server/.env yet.',
+      });
+    }
+
+    const result = await analyzeCodeWithGemini({ code, language, analysisType });
+
+    const saved = await CodeAnalysis.create({
+      userId: req.user._id,
+      fileName,
+      language,
+      analysisType,
+      source: result.source,
+      score: result.score,
+      summary: result.summary,
+      metrics: result.metrics,
+      findings: result.findings,
+    });
+
+    res.json({ ...result, savedId: saved._id });
+  } catch (err) {
+    console.error('[Gemini Code Analyze Error]', err.message);
+    res.status(502).json({ error: `Gemini analysis failed: ${err.message}` });
   }
 });
 
@@ -167,6 +195,43 @@ router.post('/code/save', async (req, res, next) => {
     res.status(201).json({ analysis });
   } catch (err) {
     next(err);
+  }
+});
+
+// --- Real Gemini Project Blueprint ---
+router.post('/project/plan', async (req, res, next) => {
+  try {
+    const { name, description = '', category = 'Full-Stack SaaS', language = 'TypeScript', experience = 'Intermediate' } = req.body || {};
+    if (!name?.trim()) {
+      return res.status(400).json({ error: 'Project name is required.' });
+    }
+    if (!isGeminiConfigured()) {
+      return res.status(501).json({
+        error: 'GEMINI_API_KEY is not configured in server/.env yet.',
+      });
+    }
+
+    const plan = await generateProjectPlanWithGemini({ name, description, category, language, experience });
+
+    const saved = await ProjectPlan.create({
+      userId: req.user._id,
+      name: name.trim(),
+      description,
+      category,
+      language,
+      experience,
+      source: plan.source,
+      architecture: plan.architecture,
+      techStack: plan.techStack,
+      roadmap: plan.roadmap,
+      tasks: plan.tasks,
+      challenges: plan.challenges,
+    });
+
+    res.json({ ...plan, savedId: saved._id });
+  } catch (err) {
+    console.error('[Gemini Project Plan Error]', err.message);
+    res.status(502).json({ error: `Gemini project plan failed: ${err.message}` });
   }
 });
 

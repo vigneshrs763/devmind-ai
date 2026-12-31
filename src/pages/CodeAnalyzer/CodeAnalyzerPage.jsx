@@ -89,6 +89,29 @@ export default function CodeAnalyzerPage() {
       return;
     }
     setAnalyzing(true);
+
+    if (useLiveDb && backendStatus.geminiConfigured) {
+      try {
+        const analysis = await apiRequest('/ai/code/analyze', {
+          method: 'POST',
+          body: JSON.stringify({ fileName, code, language, analysisType }),
+        });
+        setResult(analysis);
+        showToast({
+          title: 'Gemini AI Scan Complete',
+          description: `Score ${analysis.score}/100 • Saved to MongoDB.`,
+          type: 'success',
+        });
+      } catch (err) {
+        showToast({ title: 'Gemini scan failed — using local checks', description: err.message, type: 'error' });
+        const fallback = await analyzeCodeSnippet({ code, language, analysisType });
+        setResult(fallback);
+      } finally {
+        setAnalyzing(false);
+      }
+      return;
+    }
+
     const analysis = await analyzeCodeSnippet({ code, language, analysisType });
     if (useLiveDb) {
       apiRequest(API_ENDPOINTS.ai.codeSave, {
@@ -115,7 +138,9 @@ export default function CodeAnalyzerPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Code Analyzer</h1>
-            <Badge tone="amber">Local Heuristics Preview</Badge>
+            <Badge tone={useLiveDb && backendStatus.geminiConfigured ? 'emerald' : 'amber'}>
+              {useLiveDb && backendStatus.geminiConfigured ? 'Gemini Live' : 'Local Heuristics Preview'}
+            </Badge>
           </div>
           <p className="text-sm text-slate-400">
             Paste source code or upload a file to inspect patterns across quality, bugs, performance, security, and explanation.
@@ -235,10 +260,19 @@ export default function CodeAnalyzerPage() {
             )}
           </div>
 
-          <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.06] p-3 flex items-start gap-2 text-[11px] text-amber-200/90">
-            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-300" />
+          <div
+            className={cn(
+              'rounded-xl border p-3 flex items-start gap-2 text-[11px]',
+              result?.source === 'gemini-live' || (useLiveDb && backendStatus.geminiConfigured)
+                ? 'border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-200'
+                : 'border-amber-500/20 bg-amber-500/[0.06] text-amber-200/90'
+            )}
+          >
+            <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
             <span>
-              Runs deterministic browser-side checks. Deep AST &amp; LLM review activates once the backend Gemini service is connected.
+              {useLiveDb && backendStatus.geminiConfigured
+                ? 'Powered by live Gemini AI via your Express backend. Every scan is saved to MongoDB.'
+                : 'Runs deterministic browser-side checks. Add GEMINI_API_KEY in server/.env (and sign in) for live Gemini AI reviews.'}
             </span>
           </div>
 

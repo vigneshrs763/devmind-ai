@@ -306,11 +306,22 @@ export default function AssistantPage() {
 
         {/* Main Chat Area */}
         <section className="lg:col-span-9 glass-card rounded-2xl flex flex-col overflow-hidden min-h-[540px] lg:max-h-[calc(100vh-14rem)]">
-          {/* Disclaimer Banner */}
-          <div className="flex items-center gap-2 border-b border-white/[0.07] bg-amber-500/[0.06] px-4 py-2 text-[11px] text-amber-200/90">
-            <Info className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          {/* Status Banner */}
+          <div
+            className={cn(
+              'flex items-center gap-2 border-b border-white/[0.07] px-4 py-2 text-[11px]',
+              backendStatus.geminiConfigured && useLiveDb
+                ? 'bg-emerald-500/[0.06] text-emerald-200'
+                : 'bg-amber-500/[0.06] text-amber-200/90'
+            )}
+          >
+            <Info className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Frontend simulation active — no live AI model or API key is called from the browser.
+              {backendStatus.geminiConfigured && useLiveDb
+                ? 'Live Gemini AI connected via Express backend • Conversations persisted in MongoDB.'
+                : backendStatus.geminiConfigured
+                ? 'Gemini API configured — sign in to save conversations and use live Gemini chat.'
+                : 'Add GEMINI_API_KEY in server/.env to switch from simulation templates to live Gemini AI.'}
             </span>
           </div>
 

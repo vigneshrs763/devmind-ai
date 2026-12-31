@@ -45,6 +45,29 @@ export default function ProjectAnalyzerPage() {
       return;
     }
     setGenerating(true);
+
+    if (useLiveDb && backendStatus.geminiConfigured) {
+      try {
+        const plan = await apiRequest('/ai/project/plan', {
+          method: 'POST',
+          body: JSON.stringify(form),
+        });
+        setBlueprint(plan);
+        showToast({
+          title: 'Gemini Blueprint Saved to MongoDB',
+          description: 'Generated live architecture, stack, roadmap, tasks & risks.',
+          type: 'success',
+        });
+      } catch (err) {
+        showToast({ title: 'Gemini generation failed — using preview', description: err.message, type: 'error' });
+        const fallback = await generateProjectBlueprint(form);
+        setBlueprint(fallback);
+      } finally {
+        setGenerating(false);
+      }
+      return;
+    }
+
     const plan = await generateProjectBlueprint(form);
     if (useLiveDb) {
       apiRequest(API_ENDPOINTS.ai.projectPlans, {
@@ -81,7 +104,9 @@ export default function ProjectAnalyzerPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Project Analyzer</h1>
-            <Badge tone="cyan">Blueprint Preview</Badge>
+            <Badge tone={useLiveDb && backendStatus.geminiConfigured ? 'emerald' : 'cyan'}>
+              {useLiveDb && backendStatus.geminiConfigured ? 'Gemini Live' : 'Blueprint Preview'}
+            </Badge>
           </div>
           <p className="text-sm text-slate-400">
             Scope architecture, tech stack, roadmap, tasks, and engineering risks from a project brief.
