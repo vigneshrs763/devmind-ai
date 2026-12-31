@@ -184,8 +184,8 @@ export default function SettingsPage() {
                 <p className={backendStatus.dbConnected ? 'text-emerald-300' : 'text-amber-300'}>
                   MongoDB: {backendStatus.dbConnected ? `Connected (${backendStatus.database})` : `${backendStatus.dbState} — add MONGODB_URI to server/.env`}
                 </p>
-                <p className="text-slate-400">
-                  Gemini API Key: {backendStatus.geminiConfigured ? 'Configured on server' : 'Not set (simulation mode)'}
+                <p className={backendStatus.geminiConfigured ? 'text-emerald-300' : 'text-slate-400'}>
+                  AI Provider: {backendStatus.geminiConfigured ? `${backendStatus.aiProvider?.toUpperCase()} (${backendStatus.aiModel || 'live'})` : 'Not set (simulation mode)'}
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-xl border border-rose-500/25 bg-rose-500/[0.05] p-4">

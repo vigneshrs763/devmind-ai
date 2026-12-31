@@ -1,19 +1,69 @@
-// Server-side Gemini API service (keeps GEMINI_API_KEY strictly off the client).
+// Server-side AI service supporting Groq (free tier, OpenAI-compatible) and Gemini API.
+// Keeps all API keys strictly off the frontend client.
 
-function getGeminiConfig() {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  const model = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
-  return { apiKey, model, enabled: Boolean(apiKey) };
+function getAiConfig() {
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const groqModel = (process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const geminiModel = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
+
+  if (groqKey) {
+    return { provider: 'groq', apiKey: groqKey, model: groqModel, enabled: true };
+  }
+  if (geminiKey) {
+    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel, enabled: true };
+  }
+  return { provider: 'simulation', apiKey: '', model: '', enabled: false };
 }
 
 export function isGeminiConfigured() {
-  return getGeminiConfig().enabled;
+  return getAiConfig().enabled;
+}
+
+export function getAiProviderStatus() {
+  const cfg = getAiConfig();
+  return { configured: cfg.enabled, provider: cfg.provider, model: cfg.model || null };
+}
+
+async function callGroq({ messages, systemInstruction, jsonMode = false }) {
+  const { apiKey, model } = getAiConfig();
+  const finalMessages = [];
+  if (systemInstruction) {
+    finalMessages.push({ role: 'system', content: systemInstruction });
+  }
+  finalMessages.push(...messages);
+
+  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: finalMessages,
+      temperature: jsonMode ? 0.25 : 0.6,
+      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Groq API HTTP ${response.status}: ${errText.slice(0, 220)}`);
+  }
+
+  const data = await response.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (!text) {
+    throw new Error('Groq API returned an empty response.');
+  }
+  return text;
 }
 
 export async function callGemini({ contents, systemInstruction, jsonMode = false }) {
-  const { apiKey, model, enabled } = getGeminiConfig();
+  const { apiKey, model, enabled } = getAiConfig();
   if (!enabled) {
-    throw new Error('GEMINI_API_KEY is not configured in server/.env');
+    throw new Error('No AI API key configured in server/.env');
   }
 
   const body = {
@@ -49,6 +99,35 @@ export async function callGemini({ contents, systemInstruction, jsonMode = false
   return text;
 }
 
+async function generateText({ prompt, history = [], systemInstruction, jsonMode = false }) {
+  const cfg = getAiConfig();
+  if (!cfg.enabled) {
+    throw new Error('Add GROQ_API_KEY or GEMINI_API_KEY to server/.env');
+  }
+
+  if (cfg.provider === 'groq') {
+    const messages = [
+      ...history.slice(-8).map((msg) => ({
+        role: msg.role === 'assistant' ? 'assistant' : 'user',
+        content: String(msg.content || ''),
+      })),
+      { role: 'user', content: String(prompt) },
+    ];
+    const text = await callGroq({ messages, systemInstruction, jsonMode });
+    return { text, source: 'groq-live' };
+  }
+
+  const contents = [
+    ...history.slice(-8).map((msg) => ({
+      role: msg.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(msg.content || '') }],
+    })),
+    { role: 'user', parts: [{ text: String(prompt) }] },
+  ];
+  const text = await callGemini({ contents, systemInstruction, jsonMode });
+  return { text, source: 'gemini-live' };
+}
+
 export function splitTextAndFirstCodeBlock(rawText) {
   const match = rawText.match(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/);
   if (!match) {
@@ -56,29 +135,23 @@ export function splitTextAndFirstCodeBlock(rawText) {
   }
   const language = (match[1] || 'text').toLowerCase();
   const code = match[2].trim();
-  const content = rawText.replace(match[0], '').replace(/\n{3,}/g, '\n\n').trim() || 'Here is the suggested snippet:';
+  const content =
+    rawText.replace(match[0], '').replace(/\n{3,}/g, '\n\n').trim() ||
+    'Here is the suggested snippet:';
   return { content, codeBlock: { language, code } };
 }
 
 export async function chatWithGemini({ prompt, history = [] }) {
-  const contents = [];
-  for (const msg of history.slice(-8)) {
-    contents.push({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: String(msg.content || '') }],
-    });
-  }
-  contents.push({ role: 'user', parts: [{ text: String(prompt) }] });
-
-  const rawText = await callGemini({
-    contents,
+  const { text } = await generateText({
+    prompt,
+    history,
     systemInstruction:
       'You are DevMind AI, a concise senior software engineer and coding mentor. Give practical, clear answers. When providing code, wrap it in a single fenced markdown code block with the language name.',
   });
 
   return {
     isSimulation: false,
-    ...splitTextAndFirstCodeBlock(rawText),
+    ...splitTextAndFirstCodeBlock(text),
   };
 }
 
@@ -112,16 +185,17 @@ Code:
 ${code.slice(0, 12000)}
 \`\`\``;
 
-  const raw = await callGemini({
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+  const { text, source } = await generateText({
+    prompt,
+    systemInstruction: 'Return strictly valid JSON matching the requested schema.',
     jsonMode: true,
   });
 
-  const parsed = JSON.parse(raw);
+  const parsed = JSON.parse(text);
   return {
-    source: 'gemini-live',
+    source,
     score: Math.min(100, Math.max(0, Number(parsed.score) || 80)),
-    summary: String(parsed.summary || 'Analysis completed by Gemini AI.'),
+    summary: String(parsed.summary || 'Analysis completed by DevMind AI.'),
     metrics: parsed.metrics || {
       lines: code.split('\n').length,
       activeLines: code.split('\n').filter((l) => l.trim()).length,
@@ -159,14 +233,15 @@ Return ONLY a valid JSON object matching this exact structure:
 }
 Include 4 architecture items, 5-6 techStack items, 4 roadmap phases, 5 tasks, and 3 challenges.`;
 
-  const raw = await callGemini({
-    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+  const { text, source } = await generateText({
+    prompt,
+    systemInstruction: 'Return strictly valid JSON matching the requested schema.',
     jsonMode: true,
   });
 
-  const parsed = JSON.parse(raw);
+  const parsed = JSON.parse(text);
   return {
-    source: 'gemini-live',
+    source,
     meta: { name, category, language, experience, summary: description },
     architecture: Array.isArray(parsed.architecture) ? parsed.architecture : [],
     techStack: Array.isArray(parsed.techStack) ? parsed.techStack : [],

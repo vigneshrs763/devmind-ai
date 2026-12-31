@@ -139,7 +139,11 @@ export default function CodeAnalyzerPage() {
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Code Analyzer</h1>
             <Badge tone={useLiveDb && backendStatus.geminiConfigured ? 'emerald' : 'amber'}>
-              {useLiveDb && backendStatus.geminiConfigured ? 'Gemini Live' : 'Local Heuristics Preview'}
+              {useLiveDb && backendStatus.geminiConfigured
+                ? backendStatus.aiProvider === 'groq'
+                  ? 'Groq AI Live'
+                  : 'Gemini Live'
+                : 'Local Heuristics Preview'}
             </Badge>
           </div>
           <p className="text-sm text-slate-400">
@@ -263,7 +267,7 @@ export default function CodeAnalyzerPage() {
           <div
             className={cn(
               'rounded-xl border p-3 flex items-start gap-2 text-[11px]',
-              result?.source === 'gemini-live' || (useLiveDb && backendStatus.geminiConfigured)
+              result?.source === 'gemini-live' || result?.source === 'groq-live' || (useLiveDb && backendStatus.geminiConfigured)
                 ? 'border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-200'
                 : 'border-amber-500/20 bg-amber-500/[0.06] text-amber-200/90'
             )}
@@ -271,8 +275,8 @@ export default function CodeAnalyzerPage() {
             <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
             <span>
               {useLiveDb && backendStatus.geminiConfigured
-                ? 'Powered by live Gemini AI via your Express backend. Every scan is saved to MongoDB.'
-                : 'Runs deterministic browser-side checks. Add GEMINI_API_KEY in server/.env (and sign in) for live Gemini AI reviews.'}
+                ? `Powered by live ${backendStatus.aiProvider === 'groq' ? 'Groq AI' : 'Gemini AI'} via your Express backend. Every scan is saved to MongoDB.`
+                : 'Runs deterministic browser-side checks. Sign in with an AI key configured in server/.env for live AI reviews.'}
             </span>
           </div>
 

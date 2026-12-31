@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.routes.js';
 import workspaceRoutes from './routes/workspace.routes.js';
 import aiRoutes from './routes/ai.routes.js';
 import githubRoutes from './routes/github.routes.js';
+import { getAiProviderStatus } from './services/geminiService.js';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -26,11 +27,14 @@ app.use(cookieParser());
 // Health endpoint showing live MongoDB connection status
 app.get('/api/health', (req, res) => {
   const db = getDatabaseStatus();
+  const ai = getAiProviderStatus();
   res.json({
     ok: true,
     service: 'devmind-ai-api',
     database: db,
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    geminiConfigured: ai.configured,
+    aiProvider: ai.provider,
+    aiModel: ai.model,
     githubOAuthConfigured: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
     timestamp: new Date().toISOString(),
   });

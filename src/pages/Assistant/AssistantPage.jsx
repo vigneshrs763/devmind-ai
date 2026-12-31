@@ -246,7 +246,11 @@ export default function AssistantPage() {
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">AI Assistant</h1>
             <Badge tone={backendStatus.geminiConfigured ? 'emerald' : 'amber'}>
-              {backendStatus.geminiConfigured ? 'Gemini Live' : 'Simulation Mode'}
+              {backendStatus.geminiConfigured
+                ? backendStatus.aiProvider === 'groq'
+                  ? 'Groq AI Live'
+                  : 'Gemini Live'
+                : 'Simulation Mode'}
             </Badge>
             {useLiveDb && <Badge tone="cyan">MongoDB Persisted</Badge>}
           </div>
@@ -318,10 +322,10 @@ export default function AssistantPage() {
             <Info className="h-3.5 w-3.5 shrink-0" />
             <span>
               {backendStatus.geminiConfigured && useLiveDb
-                ? 'Live Gemini AI connected via Express backend • Conversations persisted in MongoDB.'
+                ? `Live ${backendStatus.aiProvider === 'groq' ? `Groq AI (${backendStatus.aiModel || 'LLM'})` : 'Gemini AI'} connected via Express backend • Conversations persisted in MongoDB.`
                 : backendStatus.geminiConfigured
-                ? 'Gemini API configured — sign in to save conversations and use live Gemini chat.'
-                : 'Add GEMINI_API_KEY in server/.env to switch from simulation templates to live Gemini AI.'}
+                ? 'Live AI configured — sign in to save conversations and chat.'
+                : 'Add GROQ_API_KEY or GEMINI_API_KEY in server/.env to enable live AI.'}
             </span>
           </div>
 

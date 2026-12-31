@@ -53,6 +53,8 @@ export async function checkBackendHealth() {
       dbState: data?.database?.state || 'disconnected',
       database: data?.database?.database || null,
       geminiConfigured: Boolean(data?.geminiConfigured),
+      aiProvider: data?.aiProvider || 'simulation',
+      aiModel: data?.aiModel || null,
       githubOAuthConfigured: Boolean(data?.githubOAuthConfigured),
     };
   } catch {
@@ -62,6 +64,8 @@ export async function checkBackendHealth() {
       dbState: 'offline',
       database: null,
       geminiConfigured: false,
+      aiProvider: 'simulation',
+      aiModel: null,
       githubOAuthConfigured: false,
     };
   }

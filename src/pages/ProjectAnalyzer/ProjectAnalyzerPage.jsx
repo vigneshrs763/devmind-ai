@@ -105,7 +105,11 @@ export default function ProjectAnalyzerPage() {
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Project Analyzer</h1>
             <Badge tone={useLiveDb && backendStatus.geminiConfigured ? 'emerald' : 'cyan'}>
-              {useLiveDb && backendStatus.geminiConfigured ? 'Gemini Live' : 'Blueprint Preview'}
+              {useLiveDb && backendStatus.geminiConfigured
+                ? backendStatus.aiProvider === 'groq'
+                  ? 'Groq AI Live'
+                  : 'Gemini Live'
+                : 'Blueprint Preview'}
             </Badge>
           </div>
           <p className="text-sm text-slate-400">
