@@ -1,37 +1,47 @@
 # DevMind AI — Intelligent Developer Workspace
 
-Frontend SaaS application built with React, Vite, Tailwind CSS, Framer Motion, Lucide React, Recharts, and React Router.
+Full-stack developer SaaS platform built with **React + Vite + Tailwind CSS + Framer Motion + Recharts** on the frontend and **Node.js + Express + MongoDB Atlas (Mongoose)** on the backend.
 
-## Quick Start
+## 1. Connect MongoDB Atlas (3 steps)
 
-```bash
-npm install
-npm run dev
-```
+1. Copy the backend env template:
+   ```bash
+   cp server/.env.example server/.env
+   ```
+2. Open `server/.env` and set:
+   - `MONGODB_URI` — your MongoDB Atlas connection string
+   - `JWT_SECRET` — a long random secret string (32+ characters)
+   - *(Optional)* `GEMINI_API_KEY` — enables live Gemini replies in AI Assistant
+   - *(Optional)* `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` — enables GitHub OAuth
+3. Start the backend and frontend in two terminals:
+   ```bash
+   # Terminal 1: Backend API + MongoDB (port 5000)
+   npm run server:dev
 
-Build for production:
+   # Terminal 2: React Frontend (port 5173, proxies /api -> localhost:5000)
+   npm run dev
+   ```
+
+Verify live status anytime at: `http://localhost:5000/api/health`.
+
+## 2. Real MongoDB Collections (`server/src/models/`)
+
+- `User` — Accounts (bcrypt password hashing, JWT httpOnly cookies, profile & theme preferences)
+- `Task` — Productivity task manager CRUD
+- `Goal` — Daily coding goals
+- `ChatSession` — AI Assistant conversations & code blocks
+- `CodeAnalysis` — Saved code analyzer scans
+- `ProjectPlan` — Saved project blueprints
+- `Report` — Saved engineering reports & snapshots
+
+## 3. Production Build
 
 ```bash
 npm run build
-npm run preview
+npm run server:start
 ```
 
-## Implemented Pages
+## 4. Security Notes
 
-- `/` — Landing page (hero, animated dashboard preview, 6 feature cards, workflow, readiness, CTA, footer)
-- `/login`, `/signup`, `/forgot-password` — Validated UI authentication flows (clearly labeled as preview mode; no fake backend auth)
-- `/dashboard` — Developer overview (KPIs, GitHub activity + heatmap, languages donut, repositories, productivity chart, AI insights)
-- `/assistant` — Interactive AI chat simulation (history sidebar, new chat, suggested prompts, copyable code blocks, explicit simulation notice)
-- `/github` — GitHub Intelligence (profile overview, metrics, commit trend, heatmap, language breakdown, filterable repos, Connect GitHub CTA)
-- `/code-analyzer` — Editor-style code analyzer with file upload and honest browser-side static heuristics
-- `/project-analyzer` — Project blueprint generator (architecture, tech stack, roadmap, tasks, challenges, JSON export)
-- `/productivity` — Interactive daily goals, task manager, live productivity score, weekly chart, and achievement badges
-- `/reports` — Engineering velocity digests, trend chart, and JSON report export
-- `/settings` — Profile, account, GitHub OAuth contract, notifications, theme accent & glow controls, and security preview
-
-## Architecture for Future Backend Integration
-
-- Demo data is isolated in `src/data/demoData.js`.
-- Future REST/OAuth/Gemini service wrappers live in `src/services/`.
-- Copy `.env.example` to `.env` once the Node.js + Express + MongoDB backend is deployed (`VITE_ENABLE_LIVE_API=true`).
-- Never place Gemini API keys or GitHub OAuth client secrets in frontend code.
+- Never commit `server/.env` or expose `MONGODB_URI`, `JWT_SECRET`, `GEMINI_API_KEY`, or GitHub OAuth secrets to frontend code.
+- Frontend calls relative `/api/*` endpoints (proxied by Vite during development).

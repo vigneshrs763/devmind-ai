@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Flame,
   Plus,
@@ -24,6 +24,8 @@ import {
   ACHIEVEMENT_BADGES,
   WEEKLY_ACTIVITY_DATA,
 } from '../../data/demoData';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { cn } from '../../utils/cn';
 
@@ -43,28 +45,71 @@ const GOAL_COLORS = {
   amber: 'bg-amber-400',
 };
 
+const normalizeId = (item) => ({ ...item, id: item.id || item._id });
+
 export default function ProductivityPage() {
+  const { isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
+
   const [tasks, setTasks] = useState(INITIAL_TASKS);
   const [goals, setGoals] = useState(DAILY_GOALS_INITIAL);
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPriority, setNewTaskPriority] = useState('Medium');
   const [filter, setFilter] = useState('all');
 
+  useEffect(() => {
+    if (!useLiveDb) return;
+    let active = true;
+    Promise.all([
+      apiRequest(API_ENDPOINTS.workspace.tasks),
+      apiRequest(API_ENDPOINTS.workspace.goals),
+    ])
+      .then(([taskRes, goalRes]) => {
+        if (!active) return;
+        setTasks((taskRes.tasks || []).map(normalizeId));
+        setGoals((goalRes.goals || []).map(normalizeId));
+      })
+      .catch((err) => {
+        showToast({ title: 'Could not load MongoDB tasks', description: err.message, type: 'error' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [useLiveDb, showToast]);
+
   const completedCount = tasks.filter((t) => t.done).length;
   const productivityScore = useMemo(() => {
     const taskRatio = tasks.length ? completedCount / tasks.length : 0;
-    const goalRatio =
-      goals.reduce((acc, g) => acc + Math.min(g.current / g.target, 1), 0) / goals.length;
+    const goalRatio = goals.length
+      ? goals.reduce((acc, g) => acc + Math.min(g.current / g.target, 1), 0) / goals.length
+      : 0;
     return Math.round(52 + taskRatio * 24 + goalRatio * 24);
   }, [tasks, goals, completedCount]);
 
-  const handleAddTask = (e) => {
+  const handleAddTask = async (e) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
+    const title = newTaskTitle.trim();
+    if (!title) return;
+
+    if (useLiveDb) {
+      try {
+        const res = await apiRequest(API_ENDPOINTS.workspace.tasks, {
+          method: 'POST',
+          body: JSON.stringify({ title, priority: newTaskPriority, category: 'Sprint', duration: '40m' }),
+        });
+        setTasks((prev) => [normalizeId(res.task), ...prev]);
+        setNewTaskTitle('');
+        showToast({ title: 'Task saved to MongoDB', type: 'success', duration: 2000 });
+      } catch (err) {
+        showToast({ title: 'Failed to create task', description: err.message, type: 'error' });
+      }
+      return;
+    }
+
     const next = {
       id: `t-${Date.now()}`,
-      title: newTaskTitle.trim(),
+      title,
       category: 'Sprint',
       priority: newTaskPriority,
       done: false,
@@ -72,26 +117,61 @@ export default function ProductivityPage() {
     };
     setTasks((prev) => [next, ...prev]);
     setNewTaskTitle('');
-    showToast({ title: 'Task added to today’s focus list', type: 'success', duration: 2000 });
+    showToast({ title: 'Task added (preview mode)', type: 'info', duration: 2000 });
   };
 
-  const toggleTask = (id) => {
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  const toggleTask = async (id) => {
+    const currentTask = tasks.find((t) => t.id === id);
+    if (!currentTask) return;
+    const nextDone = !currentTask.done;
+    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: nextDone } : t)));
+
+    if (useLiveDb) {
+      try {
+        await apiRequest(`${API_ENDPOINTS.workspace.tasks}/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ done: nextDone }),
+        });
+      } catch (err) {
+        setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, done: currentTask.done } : t)));
+        showToast({ title: 'Failed to update task', description: err.message, type: 'error' });
+      }
+    }
   };
 
-  const deleteTask = (id) => {
+  const deleteTask = async (id) => {
+    const prevTasks = tasks;
     setTasks((prev) => prev.filter((t) => t.id !== id));
+
+    if (useLiveDb) {
+      try {
+        await apiRequest(`${API_ENDPOINTS.workspace.tasks}/${id}`, { method: 'DELETE' });
+        showToast({ title: 'Task deleted from MongoDB', type: 'info', duration: 1600 });
+      } catch (err) {
+        setTasks(prevTasks);
+        showToast({ title: 'Failed to delete task', description: err.message, type: 'error' });
+      }
+    }
   };
 
-  const adjustGoal = (id, delta) => {
-    setGoals((prev) =>
-      prev.map((g) => {
-        if (g.id !== id) return g;
-        const step = g.unit === 'hrs' ? 0.5 : 1;
-        const nextVal = Math.max(0, Math.min(g.target * 1.5, Number((g.current + delta * step).toFixed(1))));
-        return { ...g, current: nextVal };
-      })
-    );
+  const adjustGoal = async (id, delta) => {
+    const goal = goals.find((g) => g.id === id);
+    if (!goal) return;
+    const step = goal.unit === 'hrs' ? 0.5 : 1;
+    const nextVal = Math.max(0, Math.min(goal.target * 1.5, Number((goal.current + delta * step).toFixed(1))));
+    setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, current: nextVal } : g)));
+
+    if (useLiveDb) {
+      try {
+        await apiRequest(`${API_ENDPOINTS.workspace.goals}/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ current: nextVal }),
+        });
+      } catch (err) {
+        setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, current: goal.current } : g)));
+        showToast({ title: 'Failed to save goal', description: err.message, type: 'error' });
+      }
+    }
   };
 
   const visibleTasks = tasks.filter((t) => {
@@ -108,7 +188,9 @@ export default function ProductivityPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Productivity</h1>
-            <Badge tone="cyan">Local Interactive Demo</Badge>
+            <Badge tone={useLiveDb ? 'emerald' : 'cyan'}>
+              {useLiveDb ? 'MongoDB Live Sync' : 'Local Preview'}
+            </Badge>
           </div>
           <p className="text-sm text-slate-400">
             Track daily coding goals, manage focused engineering tasks, and monitor your streak.
@@ -136,7 +218,9 @@ export default function ProductivityPage() {
               {productivityScore}
               <span className="text-base text-slate-500">/100</span>
             </p>
-            <p className="mt-1 text-xs text-emerald-400">Updates as you check off tasks</p>
+            <p className="mt-1 text-xs text-emerald-400">
+              {useLiveDb ? 'Computed from MongoDB tasks & goals' : 'Updates as you check off tasks'}
+            </p>
           </div>
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-violet-500/15 border border-violet-500/25 text-violet-300">
             <Target className="h-6 w-6" />
@@ -166,7 +250,7 @@ export default function ProductivityPage() {
           <div>
             <h2 className="text-base font-semibold text-white">Daily Coding Goals</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Use + / − to adjust today&apos;s preview targets
+              {useLiveDb ? 'Changes persist directly to MongoDB' : 'Use + / − to adjust preview targets'}
             </p>
           </div>
           <div className="space-y-4">
@@ -216,7 +300,9 @@ export default function ProductivityPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-white">Task Manager</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Prioritize deep engineering work</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {useLiveDb ? 'Synced with MongoDB collection: tasks' : 'Prioritize deep engineering work'}
+              </p>
             </div>
             <div className="inline-flex rounded-xl border border-white/10 bg-[#0B0F1A] p-1 text-xs">
               {['all', 'active', 'done'].map((tab) => (
@@ -318,22 +404,20 @@ export default function ProductivityPage() {
         <Card className="xl:col-span-6 space-y-4">
           <div>
             <h2 className="text-base font-semibold text-white">Weekly Activity Chart</h2>
-            <p className="text-xs text-slate-400 mt-0.5">Focus hours and tasks finished per day (demo)</p>
+            <p className="text-xs text-slate-400 mt-0.5">Focus hours and tasks finished per day</p>
           </div>
           <ProductivityBarChart data={WEEKLY_ACTIVITY_DATA} height={240} />
         </Card>
 
         <Card className="xl:col-span-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                <Award className="h-4 w-4 text-amber-400" />
-                Achievement Badges
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {ACHIEVEMENT_BADGES.filter((b) => b.earned).length} of {ACHIEVEMENT_BADGES.length} unlocked
-              </p>
-            </div>
+          <div>
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <Award className="h-4 w-4 text-amber-400" />
+              Achievement Badges
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              {ACHIEVEMENT_BADGES.filter((b) => b.earned).length} of {ACHIEVEMENT_BADGES.length} unlocked
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

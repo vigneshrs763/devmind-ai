@@ -27,13 +27,32 @@ import {
   AI_INSIGHTS_DEMO,
   generateContributionHeatmap,
 } from '../../data/demoData';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
 export default function DashboardOverview() {
   const navigate = useNavigate();
+  const { user, isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
   const [activityMetric, setActivityMetric] = useState('commits');
   const [syncing, setSyncing] = useState(false);
+  const [liveSummary, setLiveSummary] = useState(null);
+
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
+
+  React.useEffect(() => {
+    if (!useLiveDb) return;
+    let active = true;
+    apiRequest(API_ENDPOINTS.workspace.summary)
+      .then((res) => {
+        if (active) setLiveSummary(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [useLiveDb]);
 
   const heatmap = useMemo(() => generateContributionHeatmap(24), []);
 
@@ -55,13 +74,17 @@ export default function DashboardOverview() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-2">
-            <Badge tone="cyan">Demo Data Preview</Badge>
+            <Badge tone={useLiveDb ? 'emerald' : 'cyan'}>
+              {useLiveDb ? 'MongoDB Connected' : 'Demo Data Preview'}
+            </Badge>
             <span className="text-[11px] font-mono text-slate-500">
-              API Sync: Not connected
+              {useLiveDb
+                ? `DB: ${backendStatus.database} • ${liveSummary?.counts?.tasksTotal ?? 0} tasks saved`
+                : 'API Sync: Not connected'}
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Welcome back, Developer!
+            Welcome back, {isAuthenticated ? user.name : 'Developer'}!
           </h1>
           <p className="mt-1 text-sm text-slate-400">
             Here is your unified snapshot across repositories, code quality, and coding cadence.

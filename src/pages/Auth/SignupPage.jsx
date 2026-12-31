@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Github, Mail, Lock, User, Info } from 'lucide-react';
+import { Eye, EyeOff, Github, Mail, Lock, User, Database, AlertTriangle } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/common/Button';
 import { useAuth } from '../../context/AuthContext';
@@ -8,7 +8,7 @@ import { useToast } from '../../context/ToastContext';
 
 export default function SignupPage() {
   const navigate = useNavigate();
-  const { enterDemoSession } = useAuth();
+  const { register, backendStatus, refreshBackendStatus } = useAuth();
   const { showToast } = useToast();
 
   const [name, setName] = useState('');
@@ -18,6 +18,7 @@ export default function SignupPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [errors, setErrors] = useState({});
+  const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const validate = () => {
@@ -32,26 +33,31 @@ export default function SignupPage() {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setApiError('');
     if (!validate()) return;
     setSubmitting(true);
-    window.setTimeout(() => {
-      enterDemoSession({ name: name.trim(), email: email.trim() });
-      setSubmitting(false);
+    try {
+      await register({ name: name.trim(), email: email.trim(), password });
       showToast({
-        title: 'Preview Profile Initialized',
-        description: 'Stored locally in your browser — backend registration is not connected.',
+        title: 'Account created in MongoDB!',
+        description: 'Starter tasks, goals, reports, and chat session initialized.',
         type: 'success',
       });
       navigate('/dashboard');
-    }, 600);
+    } catch (err) {
+      setApiError(err.message || 'Unable to create account.');
+      await refreshBackendStatus();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleGitHubPlaceholder = () => {
     showToast({
-      title: 'GitHub OAuth Not Connected Yet',
-      description: 'Connect your Express + GitHub OAuth app to enable live sign-up.',
+      title: 'GitHub OAuth Not Configured Yet',
+      description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in server/.env to enable GitHub sign-up.',
       type: 'info',
     });
   };
@@ -59,18 +65,35 @@ export default function SignupPage() {
   return (
     <AuthLayout
       title="Create your workspace"
-      subtitle="Configure your DevMind AI frontend preview profile."
+      subtitle="Register a real DevMind AI account persisted in MongoDB Atlas."
     >
-      <div className="mb-5 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.06] p-3 flex items-start gap-2.5 text-[11px] text-cyan-200/90">
-        <Info className="h-4 w-4 shrink-0 mt-0.5 text-cyan-300" />
-        <span>
-          Frontend preview only: account creation is simulated locally and does not write to MongoDB.
-        </span>
-      </div>
+      {backendStatus.dbConnected ? (
+        <div className="mb-5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 flex items-center gap-2.5 text-[11px] text-emerald-200">
+          <Database className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>
+            Connected to MongoDB database: <strong className="font-mono">{backendStatus.database}</strong>
+          </span>
+        </div>
+      ) : (
+        <div className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 flex items-start gap-2.5 text-[11px] text-amber-200/90">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
+          <p className="leading-relaxed">
+            {backendStatus.reachable ? 'MongoDB not connected yet.' : 'Backend server offline.'} Add{' '}
+            <code className="font-mono">MONGODB_URI</code> to <code className="font-mono">server/.env</code> and run{' '}
+            <code className="font-mono">npm run server:dev</code>.
+          </p>
+        </div>
+      )}
+
+      {apiError && (
+        <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+          {apiError}
+        </div>
+      )}
 
       <Button variant="secondary" className="w-full" onClick={handleGitHubPlaceholder}>
         <Github className="h-4 w-4" />
-        Sign up with GitHub (OAuth Placeholder)
+        Sign up with GitHub (OAuth Ready)
       </Button>
 
       <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
@@ -159,7 +182,7 @@ export default function SignupPage() {
         </div>
 
         <Button type="submit" loading={submitting} className="w-full mt-2">
-          {submitting ? 'Creating Preview...' : 'Get Started'}
+          {submitting ? 'Creating Account...' : 'Create Account'}
         </Button>
       </form>
 

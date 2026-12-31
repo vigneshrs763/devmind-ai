@@ -1,54 +1,123 @@
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { DEMO_USER } from '../data/demoData';
+import {
+  API_ENDPOINTS,
+  apiRequest,
+  checkBackendHealth,
+  getAuthToken,
+  setAuthToken,
+} from '../services/apiClient';
 
-// Frontend-only workspace session state.
-// Explicitly does NOT pretend to authenticate against a real backend database.
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [profile, setProfile] = useState(() => {
-    const saved = localStorage.getItem('devmind_demo_profile');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        return DEMO_USER;
+  const [user, setUser] = useState(DEMO_USER);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [backendStatus, setBackendStatus] = useState({
+    reachable: false,
+    dbConnected: false,
+    dbState: 'checking',
+    database: null,
+    geminiConfigured: false,
+    githubOAuthConfigured: false,
+  });
+
+  const refreshBackendStatus = useCallback(async () => {
+    const status = await checkBackendHealth();
+    setBackendStatus(status);
+    return status;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const status = await checkBackendHealth();
+      if (!active) return;
+      setBackendStatus(status);
+
+      if (status.reachable && status.dbConnected && getAuthToken()) {
+        try {
+          const data = await apiRequest(API_ENDPOINTS.auth.me);
+          if (active && data?.user) {
+            setUser(data.user);
+            setIsAuthenticated(true);
+          }
+        } catch {
+          setAuthToken(null);
+          if (active) setIsAuthenticated(false);
+        }
       }
+      if (active) setAuthLoading(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const login = async ({ email, password }) => {
+    const data = await apiRequest(API_ENDPOINTS.auth.login, {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    setAuthToken(data.token);
+    setUser(data.user);
+    setIsAuthenticated(true);
+    return data.user;
+  };
+
+  const register = async ({ name, email, password }) => {
+    const data = await apiRequest(API_ENDPOINTS.auth.register, {
+      method: 'POST',
+      body: JSON.stringify({ name, email, password }),
+    });
+    setAuthToken(data.token);
+    setUser(data.user);
+    setIsAuthenticated(true);
+    return data.user;
+  };
+
+  const logout = async () => {
+    try {
+      if (backendStatus.reachable) {
+        await apiRequest(API_ENDPOINTS.auth.logout, { method: 'POST' });
+      }
+    } catch {
+      // ignore logout error if offline
     }
-    return DEMO_USER;
-  });
-
-  const [isDemoSession, setIsDemoSession] = useState(() => {
-    return localStorage.getItem('devmind_demo_session') === 'true';
-  });
-
-  const enterDemoSession = (overrides = {}) => {
-    const nextProfile = { ...profile, ...overrides };
-    setProfile(nextProfile);
-    setIsDemoSession(true);
-    localStorage.setItem('devmind_demo_profile', JSON.stringify(nextProfile));
-    localStorage.setItem('devmind_demo_session', 'true');
+    setAuthToken(null);
+    setIsAuthenticated(false);
+    setUser(DEMO_USER);
   };
 
-  const exitDemoSession = () => {
-    setIsDemoSession(false);
-    localStorage.removeItem('devmind_demo_session');
-  };
-
-  const updateProfile = (updates) => {
-    const nextProfile = { ...profile, ...updates };
-    setProfile(nextProfile);
-    localStorage.setItem('devmind_demo_profile', JSON.stringify(nextProfile));
+  const updateProfile = async (updates) => {
+    if (isAuthenticated && backendStatus.dbConnected) {
+      const data = await apiRequest(API_ENDPOINTS.auth.profile, {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      });
+      setUser(data.user);
+      return { savedToDb: true, user: data.user };
+    }
+    const next = { ...user, ...updates };
+    setUser(next);
+    return { savedToDb: false, user: next };
   };
 
   return (
     <AuthContext.Provider
       value={{
-        user: profile,
-        isDemoSession,
-        enterDemoSession,
-        exitDemoSession,
+        user,
+        isAuthenticated,
+        authLoading,
+        backendStatus,
+        refreshBackendStatus,
+        login,
+        register,
+        logout,
         updateProfile,
+        enterDemoSession: (overrides = {}) => setUser((prev) => ({ ...prev, ...overrides })),
+        exitDemoSession: logout,
       }}
     >
       {children}

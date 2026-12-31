@@ -1,55 +1,98 @@
-// Base API client prepared for future Node.js / Express / MongoDB backend integration.
-// Never place secret API keys (Gemini, GitHub OAuth secret) in frontend code.
+// Shared API client for the Node.js + Express + MongoDB backend.
+// Never place secret API keys (Gemini, GitHub OAuth secret, MongoDB URI) in frontend code.
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
-const LIVE_API_ENABLED = import.meta.env.VITE_ENABLE_LIVE_API === 'true';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 export function isLiveApiEnabled() {
-  return LIVE_API_ENABLED;
+  return import.meta.env.VITE_ENABLE_LIVE_API === 'true';
+}
+
+export function getAuthToken() {
+  return localStorage.getItem('devmind_auth_token');
+}
+
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem('devmind_auth_token', token);
+  } else {
+    localStorage.removeItem('devmind_auth_token');
+  }
 }
 
 export async function apiRequest(endpoint, options = {}) {
-  if (!LIVE_API_ENABLED) {
-    throw new Error('Live backend API is disabled in frontend preview mode.');
-  }
-
+  const token = getAuthToken();
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
-    credentials: 'include',
-    ...options,
   });
 
+  const isJson = response.headers.get('content-type')?.includes('application/json');
+  const data = isJson ? await response.json() : null;
+
   if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `API Error (${response.status})`);
+    const error = new Error(data?.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    error.data = data;
+    throw error;
   }
 
-  return response.json();
+  return data;
+}
+
+export async function checkBackendHealth() {
+  try {
+    const data = await apiRequest('/health');
+    return {
+      reachable: true,
+      dbConnected: Boolean(data?.database?.connected),
+      dbState: data?.database?.state || 'disconnected',
+      database: data?.database?.database || null,
+      geminiConfigured: Boolean(data?.geminiConfigured),
+      githubOAuthConfigured: Boolean(data?.githubOAuthConfigured),
+    };
+  } catch {
+    return {
+      reachable: false,
+      dbConnected: false,
+      dbState: 'offline',
+      database: null,
+      geminiConfigured: false,
+      githubOAuthConfigured: false,
+    };
+  }
 }
 
 export const API_ENDPOINTS = {
+  health: '/health',
   auth: {
     login: '/auth/login',
-    signup: '/auth/register',
-    forgotPassword: '/auth/forgot-password',
-    githubOAuth: import.meta.env.VITE_GITHUB_OAUTH_START_URL || `${API_BASE_URL}/auth/github`,
+    register: '/auth/register',
+    logout: '/auth/logout',
+    me: '/auth/me',
+    profile: '/auth/profile',
+    githubOAuth: `${API_BASE_URL}/auth/github`,
   },
   github: {
     profile: '/github/profile',
     repos: '/github/repositories',
     contributions: '/github/contributions',
   },
-  ai: {
-    chat: '/ai/assistant/chat',
-    analyzeCode: '/ai/code/analyze',
-    generateProjectPlan: '/ai/project/plan',
-  },
   workspace: {
+    summary: '/workspace/summary',
     tasks: '/workspace/tasks',
+    goals: '/workspace/goals',
     reports: '/workspace/reports',
-    settings: '/workspace/settings',
+  },
+  ai: {
+    sessions: '/ai/assistant/sessions',
+    chat: '/ai/assistant/chat',
+    codeHistory: '/ai/code/history',
+    codeSave: '/ai/code/save',
+    projectPlans: '/ai/project/plans',
   },
 };

@@ -30,7 +30,7 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
-  const { user, updateProfile } = useAuth();
+  const { user, isAuthenticated, backendStatus, updateProfile } = useAuth();
   const { accent, setAccent, ambientGlow, setAmbientGlow } = useTheme();
   const { showToast } = useToast();
 
@@ -52,14 +52,20 @@ export default function SettingsPage() {
 
   const [twoFactorPreview, setTwoFactorPreview] = useState(false);
 
-  const handleSaveProfile = (e) => {
+  const handleSaveProfile = async (e) => {
     e.preventDefault();
-    updateProfile(form);
-    showToast({
-      title: 'Profile saved locally',
-      description: 'Stored in browser preview state until MongoDB backend is wired.',
-      type: 'success',
-    });
+    try {
+      const result = await updateProfile(form);
+      showToast({
+        title: result?.savedToDb ? 'Profile saved to MongoDB' : 'Profile saved locally',
+        description: result?.savedToDb
+          ? 'Updated in your authenticated database record.'
+          : 'Sign in with MongoDB connected to persist across devices.',
+        type: 'success',
+      });
+    } catch (err) {
+      showToast({ title: 'Failed to save profile', description: err.message, type: 'error' });
+    }
   };
 
   return (
@@ -67,7 +73,9 @@ export default function SettingsPage() {
       <div>
         <div className="flex items-center gap-2 mb-1">
           <h1 className="text-2xl font-bold tracking-tight text-white">Settings</h1>
-          <Badge tone="slate">Local Preview State</Badge>
+          <Badge tone={isAuthenticated && backendStatus.dbConnected ? 'emerald' : 'slate'}>
+            {isAuthenticated && backendStatus.dbConnected ? 'MongoDB Synced' : 'Local Preview State'}
+          </Badge>
         </div>
         <p className="text-sm text-slate-400">
           Manage profile preferences, workspace theme accents, notification rules, and integration placeholders.
@@ -169,12 +177,15 @@ export default function SettingsPage() {
                 </p>
               </div>
               <div className="rounded-xl border border-white/[0.08] bg-[#0B0F1A] p-4 space-y-2 text-xs font-mono">
-                <p className="text-slate-400">API Base URL (env placeholder)</p>
-                <p className="text-cyan-300">
-                  {import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'}
+                <p className="text-slate-400">Backend Health</p>
+                <p className={backendStatus.reachable ? 'text-emerald-300' : 'text-amber-300'}>
+                  API Server: {backendStatus.reachable ? 'Online (/api)' : 'Offline — run npm run server:dev'}
                 </p>
-                <p className="text-slate-500 pt-1">
-                  Live API Mode: {import.meta.env.VITE_ENABLE_LIVE_API === 'true' ? 'Enabled' : 'Disabled (Demo Preview)'}
+                <p className={backendStatus.dbConnected ? 'text-emerald-300' : 'text-amber-300'}>
+                  MongoDB: {backendStatus.dbConnected ? `Connected (${backendStatus.database})` : `${backendStatus.dbState} — add MONGODB_URI to server/.env`}
+                </p>
+                <p className="text-slate-400">
+                  Gemini API Key: {backendStatus.geminiConfigured ? 'Configured on server' : 'Not set (simulation mode)'}
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-xl border border-rose-500/25 bg-rose-500/[0.05] p-4">

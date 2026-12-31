@@ -42,7 +42,7 @@ const SIDEBAR_ITEMS = [
 ];
 
 export function DashboardLayout() {
-  const { user, exitDemoSession } = useAuth();
+  const { user, isAuthenticated, backendStatus, logout } = useAuth();
   const { accent, setAccent, ambientGlow, setAmbientGlow, compactSidebar, setCompactSidebar } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -93,9 +93,9 @@ export function DashboardLayout() {
     showToast({ title: 'All notifications marked as read', type: 'success' });
   };
 
-  const handleSignOut = () => {
-    exitDemoSession();
-    showToast({ title: 'Exited demo workspace', type: 'info' });
+  const handleSignOut = async () => {
+    await logout();
+    showToast({ title: isAuthenticated ? 'Signed out cleanly' : 'Exited demo workspace', type: 'info' });
     navigate('/');
   };
 
@@ -178,16 +178,24 @@ export function DashboardLayout() {
             <div className="rounded-xl bg-gradient-to-br from-[var(--accent-primary)]/15 to-[var(--accent-secondary)]/10 border border-white/10 p-3.5">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <Sparkles className="h-3.5 w-3.5 text-[var(--accent-secondary)]" />
-                Preview Workspace
+                {isAuthenticated && backendStatus.dbConnected
+                  ? 'MongoDB Synced'
+                  : backendStatus.dbConnected
+                  ? 'DB Ready (Sign in)'
+                  : 'Preview Workspace'}
               </div>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
-                Running on demo data. Ready for Express, MongoDB, Gemini &amp; GitHub API.
+                {isAuthenticated && backendStatus.dbConnected
+                  ? `Persisting data in ${backendStatus.database}.`
+                  : backendStatus.dbConnected
+                  ? 'Sign in to load and persist your personal records.'
+                  : 'Add MONGODB_URI to server/.env for live database sync.'}
               </p>
               <Link
-                to="/settings"
+                to={isAuthenticated ? '/settings' : '/login'}
                 className="mt-2.5 inline-flex text-[11px] font-medium text-[var(--accent-secondary)] hover:underline"
               >
-                View integration settings →
+                {isAuthenticated ? 'View integration settings →' : 'Sign in / Create account →'}
               </Link>
             </div>
           ) : (
@@ -286,8 +294,21 @@ export function DashboardLayout() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Badge tone="cyan" className="hidden xl:inline-flex">
-              Demo Data
+            <Badge
+              tone={
+                isAuthenticated && backendStatus.dbConnected
+                  ? 'emerald'
+                  : backendStatus.dbConnected
+                  ? 'cyan'
+                  : 'amber'
+              }
+              className="hidden xl:inline-flex"
+            >
+              {isAuthenticated && backendStatus.dbConnected
+                ? 'MongoDB Live'
+                : backendStatus.dbConnected
+                ? 'DB Ready'
+                : 'Preview Mode'}
             </Badge>
 
             {/* Theme Control */}
@@ -463,7 +484,7 @@ export function DashboardLayout() {
                       <p className="text-xs font-semibold text-white truncate">{user.name}</p>
                       <p className="text-[11px] text-slate-400 truncate">{user.email}</p>
                       <span className="mt-1.5 inline-block text-[10px] text-cyan-300 font-mono">
-                        Demo Preview Session
+                        {isAuthenticated ? 'MongoDB Authenticated Session' : 'Demo Preview Session'}
                       </span>
                     </div>
                     <button

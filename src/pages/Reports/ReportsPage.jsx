@@ -13,12 +13,62 @@ import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { ActivityAreaChart } from '../../components/charts/ActivityAreaChart';
 import { MONTHLY_COMMIT_TREND, REPORTS_DEMO } from '../../data/demoData';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { downloadJsonFile } from '../../utils/cn';
 import { useToast } from '../../context/ToastContext';
 
 export default function ReportsPage() {
+  const { isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
+
+  const [reports, setReports] = useState(REPORTS_DEMO);
   const [selectedReport, setSelectedReport] = useState(REPORTS_DEMO[0]);
+
+  React.useEffect(() => {
+    if (!useLiveDb) return;
+    let active = true;
+    apiRequest(API_ENDPOINTS.workspace.reports)
+      .then((res) => {
+        if (!active || !res.reports?.length) return;
+        const normalized = res.reports.map((r) => ({ ...r, id: r._id || r.id }));
+        setReports(normalized);
+        setSelectedReport(normalized[0]);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [useLiveDb]);
+
+  const handleSaveSnapshot = async () => {
+    if (!useLiveDb) {
+      showToast({
+        title: 'Sign in with MongoDB to save snapshots',
+        type: 'info',
+      });
+      return;
+    }
+    try {
+      const res = await apiRequest(API_ENDPOINTS.workspace.reports, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: `Workspace Snapshot (${new Date().toLocaleDateString()})`,
+          period: 'Custom Snapshot',
+          type: 'Productivity',
+          score: 90,
+          highlights: 'Saved directly from Reports page to MongoDB Atlas.',
+        }),
+      });
+      const created = { ...res.report, id: res.report._id || res.report.id };
+      setReports((prev) => [created, ...prev]);
+      setSelectedReport(created);
+      showToast({ title: 'Report snapshot saved to MongoDB', type: 'success' });
+    } catch (err) {
+      showToast({ title: 'Failed to save report', description: err.message, type: 'error' });
+    }
+  };
 
   const handleExport = (report) => {
     downloadJsonFile(`${report.id}-devmind-demo.json`, {
@@ -34,16 +84,25 @@ export default function ReportsPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">Reports</h1>
-            <Badge tone="cyan">Demo Digests</Badge>
+            <Badge tone={useLiveDb ? 'emerald' : 'cyan'}>
+              {useLiveDb ? 'MongoDB Saved' : 'Demo Digests'}
+            </Badge>
           </div>
           <p className="text-sm text-slate-400">
             Review weekly engineering summaries, repository health audits, and code quality snapshots.
           </p>
         </div>
-        <Button size="sm" onClick={() => handleExport(selectedReport)}>
-          <Download className="h-3.5 w-3.5" />
-          Export Active Report
-        </Button>
+        <div className="flex items-center gap-2">
+          {useLiveDb && (
+            <Button variant="secondary" size="sm" onClick={handleSaveSnapshot}>
+              Save Snapshot
+            </Button>
+          )}
+          <Button size="sm" onClick={() => handleExport(selectedReport)}>
+            <Download className="h-3.5 w-3.5" />
+            Export Active Report
+          </Button>
+        </div>
       </div>
 
       {/* Trend Chart */}
@@ -64,7 +123,7 @@ export default function ReportsPage() {
       {/* Report List + Preview */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <div className="xl:col-span-7 space-y-3">
-          {REPORTS_DEMO.map((report) => {
+          {reports.map((report) => {
             const active = selectedReport?.id === report.id;
             return (
               <Card

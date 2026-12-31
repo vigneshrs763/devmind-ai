@@ -18,6 +18,8 @@ import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { INITIAL_CHAT_SESSIONS, SUGGESTED_PROMPTS } from '../../data/demoData';
 import { sendAssistantMessage } from '../../services/aiService';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { cn } from '../../utils/cn';
 
@@ -60,13 +62,37 @@ function CodeSnippet({ codeBlock }) {
 
 export default function AssistantPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
+
   const [sessions, setSessions] = useState(INITIAL_CHAT_SESSIONS);
   const [activeId, setActiveId] = useState(INITIAL_CHAT_SESSIONS[0].id);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const endRef = useRef(null);
   const consumedPromptRef = useRef(null);
+
+  useEffect(() => {
+    if (!useLiveDb) return;
+    let active = true;
+    apiRequest(API_ENDPOINTS.ai.sessions)
+      .then((res) => {
+        if (!active || !res.sessions?.length) return;
+        const normalized = res.sessions.map((s) => ({
+          ...s,
+          id: s._id || s.id,
+          updatedAt: s.updatedAt ? new Date(s.updatedAt).toLocaleString() : 'Saved',
+          messages: (s.messages || []).map((m, idx) => ({ ...m, id: m._id || m.id || `m-${idx}` })),
+        }));
+        setSessions(normalized);
+        setActiveId(normalized[0].id);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [useLiveDb]);
 
   const activeSession = sessions.find((s) => s.id === activeId) || sessions[0];
 
@@ -101,6 +127,34 @@ export default function AssistantPage() {
     );
 
     setIsTyping(true);
+
+    if (useLiveDb) {
+      try {
+        const res = await apiRequest(API_ENDPOINTS.ai.chat, {
+          method: 'POST',
+          body: JSON.stringify({
+            sessionId: activeSession.id.startsWith('chat-') ? undefined : activeSession.id,
+            prompt,
+          }),
+        });
+        const saved = {
+          ...res.session,
+          id: res.session._id || res.session.id,
+          updatedAt: 'Saved in MongoDB',
+          messages: (res.session.messages || []).map((m, idx) => ({ ...m, id: m._id || m.id || `m-${idx}` })),
+        };
+        setSessions((prev) =>
+          prev.map((session) => (session.id === activeSession.id ? saved : session))
+        );
+        setActiveId(saved.id);
+      } catch (err) {
+        showToast({ title: 'Failed to save message', description: err.message, type: 'error' });
+      } finally {
+        setIsTyping(false);
+      }
+      return;
+    }
+
     const reply = await sendAssistantMessage(prompt);
 
     window.setTimeout(() => {
@@ -133,7 +187,28 @@ export default function AssistantPage() {
     }
   }, [searchParams, setSearchParams]);
 
-  const handleNewConversation = () => {
+  const handleNewConversation = async () => {
+    if (useLiveDb) {
+      try {
+        const res = await apiRequest(API_ENDPOINTS.ai.sessions, {
+          method: 'POST',
+          body: JSON.stringify({ title: 'New Conversation' }),
+        });
+        const created = {
+          ...res.session,
+          id: res.session._id || res.session.id,
+          updatedAt: 'Just now',
+          messages: [],
+        };
+        setSessions((prev) => [created, ...prev]);
+        setActiveId(created.id);
+        showToast({ title: 'Created chat session in MongoDB', type: 'success', duration: 1800 });
+        return;
+      } catch (err) {
+        showToast({ title: 'Failed to create session', description: err.message, type: 'error' });
+        return;
+      }
+    }
     const newId = `chat-${Date.now()}`;
     const newSession = {
       id: newId,
@@ -146,7 +221,15 @@ export default function AssistantPage() {
     showToast({ title: 'Started a new conversation', type: 'info', duration: 1800 });
   };
 
-  const handleDeleteSession = (id) => {
+  const handleDeleteSession = async (id) => {
+    if (useLiveDb && !id.startsWith('chat-')) {
+      try {
+        await apiRequest(`${API_ENDPOINTS.ai.sessions}/${id}`, { method: 'DELETE' });
+      } catch (err) {
+        showToast({ title: 'Delete failed', description: err.message, type: 'error' });
+        return;
+      }
+    }
     if (sessions.length <= 1) {
       setSessions([{ id: `chat-${Date.now()}`, title: 'New Conversation', updatedAt: 'Just now', messages: [] }]);
       return;
@@ -162,7 +245,10 @@ export default function AssistantPage() {
         <div>
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold tracking-tight text-white">AI Assistant</h1>
-            <Badge tone="amber">Simulation Mode</Badge>
+            <Badge tone={backendStatus.geminiConfigured ? 'emerald' : 'amber'}>
+              {backendStatus.geminiConfigured ? 'Gemini Live' : 'Simulation Mode'}
+            </Badge>
+            {useLiveDb && <Badge tone="cyan">MongoDB Persisted</Badge>}
           </div>
           <p className="text-xs sm:text-sm text-slate-400">
             Interactive frontend chat simulation. Responses are templated previews until the Gemini API backend is connected.

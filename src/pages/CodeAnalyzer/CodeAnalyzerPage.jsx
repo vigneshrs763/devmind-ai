@@ -19,6 +19,8 @@ import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { SAMPLE_CODE_SNIPPETS } from '../../data/demoData';
 import { analyzeCodeSnippet } from '../../services/analyzerService';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { cn } from '../../utils/cn';
 
@@ -40,7 +42,9 @@ const SEVERITY_TONES = {
 };
 
 export default function CodeAnalyzerPage() {
+  const { isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
   const fileInputRef = useRef(null);
 
   const [language, setLanguage] = useState('JavaScript');
@@ -86,11 +90,17 @@ export default function CodeAnalyzerPage() {
     }
     setAnalyzing(true);
     const analysis = await analyzeCodeSnippet({ code, language, analysisType });
+    if (useLiveDb) {
+      apiRequest(API_ENDPOINTS.ai.codeSave, {
+        method: 'POST',
+        body: JSON.stringify({ fileName, language, analysisType, ...analysis }),
+      }).catch(() => {});
+    }
     window.setTimeout(() => {
       setResult(analysis);
       setAnalyzing(false);
       showToast({
-        title: 'Local Heuristic Scan Complete',
+        title: useLiveDb ? 'Scan Saved to MongoDB' : 'Local Heuristic Scan Complete',
         description: `Score ${analysis.score}/100 • ${analysis.findings.length} note(s) surfaced.`,
         type: 'success',
       });

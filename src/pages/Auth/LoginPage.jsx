@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Github, Mail, Lock, Info } from 'lucide-react';
+import { Eye, EyeOff, Github, Mail, Lock, Database, AlertTriangle, ArrowRight } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/common/Button';
 import { useAuth } from '../../context/AuthContext';
@@ -8,13 +8,14 @@ import { useToast } from '../../context/ToastContext';
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const { enterDemoSession } = useAuth();
+  const { login, backendStatus, refreshBackendStatus } = useAuth();
   const { showToast } = useToast();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
+  const [apiError, setApiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const validate = () => {
@@ -27,26 +28,31 @@ export default function LoginPage() {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setApiError('');
     if (!validate()) return;
     setSubmitting(true);
-    window.setTimeout(() => {
-      enterDemoSession({ email: email.trim() });
-      setSubmitting(false);
+    try {
+      const user = await login({ email: email.trim(), password });
       showToast({
-        title: 'Entered Demo Workspace',
-        description: 'Frontend preview only — no backend auth request was sent.',
-        type: 'info',
+        title: `Welcome back, ${user.name}!`,
+        description: 'Authenticated via Express + MongoDB.',
+        type: 'success',
       });
       navigate('/dashboard');
-    }, 550);
+    } catch (err) {
+      setApiError(err.message || 'Unable to sign in.');
+      await refreshBackendStatus();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleGitHubPlaceholder = () => {
     showToast({
-      title: 'GitHub OAuth Not Connected Yet',
-      description: 'Wire VITE_GITHUB_OAUTH_START_URL to your Express OAuth route in the backend phase.',
+      title: 'GitHub OAuth Not Configured Yet',
+      description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in server/.env to enable GitHub login.',
       type: 'info',
       duration: 4200,
     });
@@ -55,23 +61,40 @@ export default function LoginPage() {
   return (
     <AuthLayout
       title="Welcome back"
-      subtitle="Sign in to preview your DevMind AI workspace."
+      subtitle="Sign in with your DevMind AI account backed by MongoDB."
     >
-      <div className="mb-5 rounded-xl border border-cyan-500/20 bg-cyan-500/[0.06] p-3 flex items-start gap-2.5 text-[11px] text-cyan-200/90">
-        <Info className="h-4 w-4 shrink-0 mt-0.5 text-cyan-300" />
-        <span>
-          UI preview mode: submitting opens the local demo dashboard without connecting to a real
-          authentication server.
-        </span>
-      </div>
+      {/* Live DB status banner */}
+      {backendStatus.dbConnected ? (
+        <div className="mb-5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 flex items-center gap-2.5 text-[11px] text-emerald-200">
+          <Database className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>
+            Connected to MongoDB database: <strong className="font-mono">{backendStatus.database}</strong>
+          </span>
+        </div>
+      ) : (
+        <div className="mb-5 rounded-xl border border-amber-500/25 bg-amber-500/[0.06] p-3 flex items-start gap-2.5 text-[11px] text-amber-200/90">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-300" />
+          <div className="space-y-1">
+            <p className="font-medium text-amber-200">
+              {backendStatus.reachable ? 'Backend online — MongoDB not connected yet' : 'Backend server offline'}
+            </p>
+            <p className="text-amber-200/80 leading-relaxed">
+              Add <code className="font-mono">MONGODB_URI</code> to <code className="font-mono">server/.env</code> and run{' '}
+              <code className="font-mono">npm run server:dev</code>.
+            </p>
+          </div>
+        </div>
+      )}
 
-      <Button
-        variant="secondary"
-        className="w-full"
-        onClick={handleGitHubPlaceholder}
-      >
+      {apiError && (
+        <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
+          {apiError}
+        </div>
+      )}
+
+      <Button variant="secondary" className="w-full" onClick={handleGitHubPlaceholder}>
         <Github className="h-4 w-4" />
-        Continue with GitHub (OAuth Placeholder)
+        Continue with GitHub (OAuth Ready)
       </Button>
 
       <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
@@ -125,16 +148,25 @@ export default function LoginPage() {
         </div>
 
         <Button type="submit" loading={submitting} className="w-full mt-2">
-          {submitting ? 'Opening Preview...' : 'Sign in to Preview'}
+          {submitting ? 'Signing in...' : 'Sign in'}
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-xs text-slate-400">
-        Don&apos;t have an account?{' '}
-        <Link to="/signup" className="font-medium text-[var(--accent-secondary)] hover:underline">
-          Create one
+      <div className="mt-5 flex flex-col gap-2 text-center text-xs text-slate-400">
+        <p>
+          Don&apos;t have an account?{' '}
+          <Link to="/signup" className="font-medium text-[var(--accent-secondary)] hover:underline">
+            Create one
+          </Link>
+        </p>
+        <Link
+          to="/dashboard"
+          className="inline-flex items-center justify-center gap-1 text-[11px] text-slate-500 hover:text-slate-300 mt-1"
+        >
+          Explore workspace preview without signing in
+          <ArrowRight className="h-3 w-3" />
         </Link>
-      </p>
+      </div>
     </AuthLayout>
   );
 }

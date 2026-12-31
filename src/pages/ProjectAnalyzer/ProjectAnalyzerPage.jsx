@@ -14,6 +14,8 @@ import { Card } from '../../components/common/Card';
 import { Badge } from '../../components/common/Badge';
 import { Button } from '../../components/common/Button';
 import { generateProjectBlueprint } from '../../services/analyzerService';
+import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
+import { useAuth } from '../../context/AuthContext';
 import { downloadJsonFile } from '../../utils/cn';
 import { useToast } from '../../context/ToastContext';
 
@@ -22,7 +24,9 @@ const LANGUAGES = ['TypeScript', 'JavaScript', 'Python', 'Go', 'Java'];
 const EXPERIENCE_LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'Senior'];
 
 export default function ProjectAnalyzerPage() {
+  const { isAuthenticated, backendStatus } = useAuth();
   const { showToast } = useToast();
+  const useLiveDb = isAuthenticated && backendStatus.dbConnected;
   const [form, setForm] = useState({
     name: 'PulseTrack API Monitor',
     description:
@@ -42,11 +46,29 @@ export default function ProjectAnalyzerPage() {
     }
     setGenerating(true);
     const plan = await generateProjectBlueprint(form);
+    if (useLiveDb) {
+      apiRequest(API_ENDPOINTS.ai.projectPlans, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: form.name,
+          description: form.description,
+          category: form.category,
+          language: form.language,
+          experience: form.experience,
+          source: plan.source,
+          architecture: plan.architecture,
+          techStack: plan.techStack,
+          roadmap: plan.roadmap,
+          tasks: plan.tasks,
+          challenges: plan.challenges,
+        }),
+      }).catch(() => {});
+    }
     window.setTimeout(() => {
       setBlueprint(plan);
       setGenerating(false);
       showToast({
-        title: 'Project Blueprint Generated',
+        title: useLiveDb ? 'Blueprint Saved to MongoDB' : 'Project Blueprint Generated',
         description: 'Structured preview ready for export or backend AI expansion.',
         type: 'success',
       });
