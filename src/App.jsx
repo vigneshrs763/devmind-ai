@@ -10,6 +10,7 @@ import LandingPage from './pages/Landing/LandingPage';
 import LoginPage from './pages/Auth/LoginPage';
 import SignupPage from './pages/Auth/SignupPage';
 import ForgotPasswordPage from './pages/Auth/ForgotPasswordPage';
+import GitHubCallbackPage from './pages/Auth/GitHubCallbackPage';
 import DashboardOverview from './pages/Dashboard/DashboardOverview';
 import AssistantPage from './pages/Assistant/AssistantPage';
 import GitHubIntelligencePage from './pages/GitHub/GitHubIntelligencePage';
@@ -47,6 +48,7 @@ function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/auth/github/success" element={<GitHubCallbackPage />} />
 
         {/* Authenticated Application Workspace Layout */}
         <Route element={<DashboardLayout />}>

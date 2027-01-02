@@ -5,6 +5,7 @@ import { AuthLayout } from './AuthLayout';
 import { Button } from '../../components/common/Button';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { startGitHubOAuth } from '../../services/githubService';
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -49,13 +50,17 @@ export default function LoginPage() {
     }
   };
 
-  const handleGitHubPlaceholder = () => {
-    showToast({
-      title: 'GitHub OAuth Not Configured Yet',
-      description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in server/.env to enable GitHub login.',
-      type: 'info',
-      duration: 4200,
-    });
+  const handleGitHubSignIn = () => {
+    if (!backendStatus.githubOAuthConfigured) {
+      showToast({
+        title: 'GitHub OAuth Not Configured Yet',
+        description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Render Environment Variables to enable real GitHub sign-in.',
+        type: 'info',
+        duration: 4500,
+      });
+      return;
+    }
+    startGitHubOAuth();
   };
 
   return (
@@ -92,9 +97,9 @@ export default function LoginPage() {
         </div>
       )}
 
-      <Button variant="secondary" className="w-full" onClick={handleGitHubPlaceholder}>
+      <Button variant="secondary" className="w-full" onClick={handleGitHubSignIn}>
         <Github className="h-4 w-4" />
-        Continue with GitHub (OAuth Ready)
+        Continue with GitHub
       </Button>
 
       <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">

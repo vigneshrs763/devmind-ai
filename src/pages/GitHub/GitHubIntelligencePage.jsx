@@ -24,16 +24,22 @@ import { RepoCard } from '../../components/dashboard/RepoCard';
 import { ContributionHeatmap } from '../../components/charts/ContributionHeatmap';
 import { LanguageDonutChart } from '../../components/charts/LanguageDonutChart';
 import { ActivityAreaChart } from '../../components/charts/ActivityAreaChart';
-import { fetchGitHubIntelligence } from '../../services/githubService';
+import {
+  disconnectGitHubAccount,
+  fetchGitHubIntelligence,
+  fetchVerifiedGitHub,
+  startGitHubOAuth,
+} from '../../services/githubService';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getInitials } from '../../utils/cn';
 
 export default function GitHubIntelligencePage() {
-  const { user, isAuthenticated, backendStatus, updateProfile } = useAuth();
+  const { user, isAuthenticated, backendStatus, updateProfile, refreshSession } = useAuth();
   const { showToast } = useToast();
 
   const savedUsername = user?.githubUsername || '';
+  const isVerifiedOAuth = Boolean(isAuthenticated && user?.githubVerified);
   const [usernameInput, setUsernameInput] = useState(savedUsername);
   const [activeUsername, setActiveUsername] = useState(savedUsername);
   const [data, setData] = useState(null);
@@ -52,6 +58,18 @@ export default function GitHubIntelligencePage() {
 
   const loadGitHub = useCallback(
     async (targetUser, refresh = false) => {
+      if (isVerifiedOAuth) {
+        if (refresh) setRefreshing(true);
+        else setLoading(true);
+        const res = await fetchVerifiedGitHub({ refresh });
+        setData(res);
+        setLoading(false);
+        setRefreshing(false);
+        if (res.source === 'error' && res.error) {
+          showToast({ title: 'Could not refresh GitHub OAuth data', description: res.error, type: 'error' });
+        }
+        return res;
+      }
       if (!targetUser) {
         setData(null);
         setLoading(false);
@@ -73,8 +91,21 @@ export default function GitHubIntelligencePage() {
       }
       return res;
     },
-    [showToast]
+    [showToast, isVerifiedOAuth]
   );
+
+  const handleOAuthConnect = () => {
+    if (!backendStatus.githubOAuthConfigured) {
+      showToast({
+        title: 'GitHub OAuth Not Configured Yet',
+        description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Render Environment Variables to enable verified OAuth linking.',
+        type: 'info',
+        duration: 4500,
+      });
+      return;
+    }
+    startGitHubOAuth({ link: isAuthenticated });
+  };
 
   useEffect(() => {
     loadGitHub(activeUsername, false);
@@ -110,7 +141,8 @@ export default function GitHubIntelligencePage() {
 
   const handleDisconnect = async () => {
     if (isAuthenticated && backendStatus.dbConnected) {
-      await updateProfile({ githubUsername: '' }).catch(() => {});
+      await disconnectGitHubAccount().catch(() => updateProfile({ githubUsername: '' }));
+      await refreshSession();
     }
     setUsernameInput('');
     setActiveUsername('');
@@ -160,7 +192,20 @@ export default function GitHubIntelligencePage() {
             </p>
           </div>
 
-          <form onSubmit={handleSyncUsername} className="flex flex-col sm:flex-row gap-2.5 max-w-md mx-auto pt-2">
+            <Button className="w-full max-w-md mx-auto h-11" onClick={handleOAuthConnect}>
+              <Github className="h-4 w-4" />
+              Verify &amp; Connect with GitHub OAuth
+            </Button>
+            <p className="text-[11px] text-slate-500">
+              Recommended — verifies account ownership and includes your private repositories.
+            </p>
+            <div className="my-2 flex items-center gap-3 max-w-md mx-auto text-[10px] uppercase tracking-wider text-slate-500">
+              <span className="h-px flex-1 bg-white/[0.08]" />
+              or link public username only
+              <span className="h-px flex-1 bg-white/[0.08]" />
+            </div>
+
+          <form onSubmit={handleSyncUsername} className="flex flex-col sm:flex-row gap-2.5 max-w-md mx-auto">
             <div className="relative flex-1">
               <Github className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
               <input
@@ -197,7 +242,8 @@ export default function GitHubIntelligencePage() {
     syncedAt,
   } = data;
 
-  const isLive = source === 'github-live-api';
+  const isLive = source === 'github-live-api' || source === 'github-oauth-verified';
+  const isOAuthSource = source === 'github-oauth-verified';
   const chartData = monthlyReposUpdated || monthlyCommits;
   const chartTitle = monthlyReposUpdated
     ? 'Repositories Updated (Last 6 Months)'
@@ -220,8 +266,12 @@ export default function GitHubIntelligencePage() {
         <div>
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <h1 className="text-2xl font-bold tracking-tight text-white">GitHub Intelligence</h1>
-            <Badge tone={isLive ? 'emerald' : 'amber'}>
-              {isLive ? `Live • @${profile.username}` : 'Preview'}
+            <Badge tone={isOAuthSource ? 'emerald' : isLive ? 'cyan' : 'amber'}>
+              {isOAuthSource
+                ? `OAuth Verified • @${profile.username}`
+                : isLive
+                ? `Public • @${profile.username}`
+                : 'Preview'}
             </Badge>
             {syncedAt && (
               <span className="text-[11px] font-mono text-slate-500">

@@ -23,6 +23,21 @@ export function AuthProvider({ children }) {
     githubOAuthConfigured: false,
   });
 
+  const refreshSession = useCallback(async () => {
+    try {
+      const data = await apiRequest(API_ENDPOINTS.auth.me);
+      if (data?.user) {
+        setUser(data.user);
+        setIsAuthenticated(true);
+        return data.user;
+      }
+    } catch {
+      setAuthToken(null);
+      setIsAuthenticated(false);
+    }
+    return null;
+  }, []);
+
   const refreshBackendStatus = useCallback(async () => {
     const status = await checkBackendHealth();
     setBackendStatus(status);
@@ -112,6 +127,7 @@ export function AuthProvider({ children }) {
         authLoading,
         backendStatus,
         refreshBackendStatus,
+        refreshSession,
         login,
         register,
         logout,

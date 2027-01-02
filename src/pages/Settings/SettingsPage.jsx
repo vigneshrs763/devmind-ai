@@ -17,7 +17,7 @@ import { Button } from '../../components/common/Button';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme, ACCENT_THEMES } from '../../context/ThemeContext';
 import { useToast } from '../../context/ToastContext';
-import { getGitHubOAuthUrl } from '../../services/githubService';
+import { disconnectGitHubAccount, getGitHubOAuthUrl, startGitHubOAuth } from '../../services/githubService';
 import { cn } from '../../utils/cn';
 
 const TABS = [
@@ -30,7 +30,7 @@ const TABS = [
 ];
 
 export default function SettingsPage() {
-  const { user, isAuthenticated, backendStatus, updateProfile } = useAuth();
+  const { user, isAuthenticated, backendStatus, updateProfile, refreshSession } = useAuth();
   const { accent, setAccent, ambientGlow, setAmbientGlow } = useTheme();
   const { showToast } = useToast();
 
@@ -219,9 +219,45 @@ export default function SettingsPage() {
                     Link your own GitHub username so Dashboard and GitHub Intelligence show your repositories
                   </p>
                 </div>
-                <Badge tone={user?.githubUsername ? 'emerald' : 'amber'}>
-                  {user?.githubUsername ? `@${user.githubUsername}` : 'Not Linked'}
+                <Badge tone={user?.githubVerified ? 'emerald' : user?.githubUsername ? 'cyan' : 'amber'}>
+                  {user?.githubVerified
+                    ? `OAuth Verified • @${user.githubUsername}`
+                    : user?.githubUsername
+                    ? `Public • @${user.githubUsername}`
+                    : 'Not Linked'}
                 </Badge>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  onClick={() => {
+                    if (!backendStatus.githubOAuthConfigured) {
+                      showToast({
+                        title: 'GitHub OAuth Not Configured Yet',
+                        description: 'Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Render Environment Variables.',
+                        type: 'info',
+                      });
+                      return;
+                    }
+                    startGitHubOAuth({ link: isAuthenticated });
+                  }}
+                >
+                  <Github className="h-4 w-4" />
+                  {user?.githubVerified ? 'Reconnect with GitHub OAuth' : 'Verify & Connect with GitHub OAuth'}
+                </Button>
+                {user?.githubUsername && (
+                  <Button
+                    variant="ghost"
+                    onClick={async () => {
+                      await disconnectGitHubAccount().catch(() => updateProfile({ githubUsername: '' }));
+                      await refreshSession();
+                      setForm((prev) => ({ ...prev, githubUsername: '' }));
+                      showToast({ title: 'GitHub profile unlinked', type: 'info' });
+                    }}
+                  >
+                    Disconnect
+                  </Button>
+                )}
               </div>
 
               <form

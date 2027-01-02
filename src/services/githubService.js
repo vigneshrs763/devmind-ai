@@ -6,10 +6,44 @@ import {
   WEEKLY_ACTIVITY_DATA,
   generateContributionHeatmap,
 } from '../data/demoData';
-import { API_ENDPOINTS, apiRequest } from './apiClient';
+import { API_ENDPOINTS, apiRequest, getAuthToken } from './apiClient';
 
-// Fetches real GitHub REST API data for the signed-in user's own GitHub username.
-// Never falls back to another person's real GitHub account.
+// Redirects browser to real GitHub OAuth on Express backend.
+// Works for both sign-in/sign-up and linking an existing authenticated session.
+export function startGitHubOAuth({ link = false } = {}) {
+  const params = new URLSearchParams({ origin: window.location.origin });
+  if (link) {
+    const token = getAuthToken();
+    if (token) params.set('linkToken', token);
+  }
+  window.location.href = `${API_ENDPOINTS.auth.githubOAuth}?${params.toString()}`;
+}
+
+export async function disconnectGitHubAccount() {
+  return apiRequest('/auth/github/disconnect', { method: 'POST' });
+}
+
+// Fetches ONLY the signed-in user's verified public + private GitHub repos via their OAuth token.
+export async function fetchVerifiedGitHub({ refresh = false } = {}) {
+  try {
+    const query = refresh ? '?refresh=true' : '';
+    return await apiRequest(`/github/me${query}`);
+  } catch (err) {
+    return {
+      source: 'error',
+      error: err.message,
+      profile: null,
+      repositories: [],
+      languages: [],
+      weeklyActivity: [],
+      monthlyCommits: [],
+      heatmap: [],
+      recentEvents: [],
+    };
+  }
+}
+
+// Public username lookup (never falls back to another person's real GitHub account).
 export async function fetchGitHubIntelligence(username, { refresh = false, allowDemo = false } = {}) {
   const clean = String(username || '').trim().replace(/^@/, '');
 
@@ -41,8 +75,7 @@ export async function fetchGitHubIntelligence(username, { refresh = false, allow
   try {
     const query = new URLSearchParams({ username: clean });
     if (refresh) query.set('refresh', 'true');
-    const data = await apiRequest(`/github/intelligence?${query.toString()}`);
-    return data;
+    return await apiRequest(`/github/intelligence?${query.toString()}`);
   } catch (err) {
     return {
       source: 'error',

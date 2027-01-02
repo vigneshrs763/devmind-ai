@@ -29,7 +29,7 @@ import {
   generateContributionHeatmap,
 } from '../../data/demoData';
 import { API_ENDPOINTS, apiRequest } from '../../services/apiClient';
-import { fetchGitHubIntelligence } from '../../services/githubService';
+import { fetchGitHubIntelligence, fetchVerifiedGitHub } from '../../services/githubService';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 
@@ -44,10 +44,19 @@ export default function DashboardOverview() {
 
   const useLiveDb = isAuthenticated && backendStatus.dbConnected;
   const targetGithubUser = (user?.githubUsername || '').trim();
+  const isVerifiedOAuth = Boolean(isAuthenticated && user?.githubVerified);
   const fallbackHeatmap = useMemo(() => generateContributionHeatmap(24), []);
 
   useEffect(() => {
     let active = true;
+    if (isVerifiedOAuth) {
+      fetchVerifiedGitHub().then((res) => {
+        if (active) setGhData(res);
+      });
+      return () => {
+        active = false;
+      };
+    }
     if (!targetGithubUser) {
       setGhData(null);
       return undefined;
@@ -58,7 +67,7 @@ export default function DashboardOverview() {
     return () => {
       active = false;
     };
-  }, [user?.id, targetGithubUser]);
+  }, [user?.id, targetGithubUser, isVerifiedOAuth]);
 
   useEffect(() => {
     if (!useLiveDb) {
@@ -76,7 +85,7 @@ export default function DashboardOverview() {
     };
   }, [useLiveDb, user?.id]);
 
-  const isGhLive = ghData?.source === 'github-live-api';
+  const isGhLive = ghData?.source === 'github-live-api' || ghData?.source === 'github-oauth-verified';
   const showDemoOnly = !isAuthenticated;
 
   const kpiStats = useMemo(() => {

@@ -10,6 +10,11 @@ const userSchema = new mongoose.Schema(
     company: { type: String, default: '', trim: true },
     bio: { type: String, default: '', maxlength: 400 },
     githubUsername: { type: String, default: '', trim: true },
+    githubId: { type: String, sparse: true, unique: true },
+    githubAvatar: { type: String, default: '' },
+    githubVerified: { type: Boolean, default: false },
+    githubAccessToken: { type: String, default: '', select: false },
+    authProvider: { type: String, enum: ['local', 'github'], default: 'local' },
     preferences: {
       accent: { type: String, enum: ['purple', 'cyan', 'emerald'], default: 'purple' },
       ambientGlow: { type: Boolean, default: true },
@@ -35,6 +40,9 @@ userSchema.methods.toSafeJSON = function toSafeJSON() {
     company: this.company,
     bio: this.bio,
     githubUsername: this.githubUsername,
+    githubAvatar: this.githubAvatar,
+    githubVerified: Boolean(this.githubVerified),
+    authProvider: this.authProvider || 'local',
     preferences: this.preferences,
     createdAt: this.createdAt,
   };
