@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Github, CheckCircle2, AlertCircle } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
@@ -12,39 +12,41 @@ export default function GitHubCallbackPage() {
   const navigate = useNavigate();
   const { refreshSession } = useAuth();
   const { showToast } = useToast();
+  const handledRef = useRef(false);
 
   const [status, setStatus] = useState('loading');
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
-    let active = true;
+    if (handledRef.current) return;
+    handledRef.current = true;
+
     const errorParam = searchParams.get('error');
 
     if (errorParam) {
       setStatus('error');
       setErrorMessage(errorParam);
-      return undefined;
+      return;
     }
 
+    // Support token from query param, hash fragment, or existing httpOnly cookie
+    const queryToken = searchParams.get('token');
     const hash = window.location.hash || '';
-    const match = hash.match(/token=([^&]+)/);
-    const token = match ? decodeURIComponent(match[1]) : null;
+    const hashMatch = hash.match(/token=([^&]+)/);
+    const hashToken = hashMatch ? decodeURIComponent(hashMatch[1]) : null;
+    const token = queryToken || hashToken;
 
-    // Immediately strip token from URL bar / history
-    if (hash) {
+    // Immediately clean URL bar so token never lingers in browser history
+    if (window.location.search || window.location.hash) {
       window.history.replaceState(null, '', window.location.pathname);
     }
 
-    if (!token) {
-      setStatus('error');
-      setErrorMessage('Missing authentication token from GitHub callback.');
-      return undefined;
-    }
-
     (async () => {
-      setAuthToken(token);
+      if (token) {
+        setAuthToken(token);
+      }
+
       const user = await refreshSession();
-      if (!active) return;
 
       if (user) {
         setStatus('success');
@@ -53,17 +55,13 @@ export default function GitHubCallbackPage() {
           description: 'Signed in securely with access to your repositories.',
           type: 'success',
         });
-        window.setTimeout(() => navigate('/github', { replace: true }), 700);
+        window.setTimeout(() => navigate('/github', { replace: true }), 500);
       } else {
         setAuthToken(null);
         setStatus('error');
-        setErrorMessage('Could not verify your session. Please sign in again.');
+        setErrorMessage('Could not verify your GitHub session. Please try signing in again.');
       }
     })();
-
-    return () => {
-      active = false;
-    };
   }, [searchParams, navigate, refreshSession, showToast]);
 
   return (

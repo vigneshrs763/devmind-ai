@@ -382,8 +382,11 @@ router.get('/github/callback', requireDatabase, async (req, res) => {
     const sessionToken = signToken(user._id.toString());
     setAuthCookie(res, sessionToken);
 
-    // Send JWT in URL fragment (#) so it never leaks in HTTP server logs or Referer headers
-    return res.redirect(`${redirectOrigin}/auth/github/success#token=${encodeURIComponent(sessionToken)}`);
+    console.log(`[GitHub OAuth] Authenticated @${ghProfile.login} -> redirecting to ${redirectOrigin}`);
+    // Pass token in query + cookie so redirects never drop it; frontend strips URL immediately
+    return res.redirect(
+      `${redirectOrigin}/auth/github/success?token=${encodeURIComponent(sessionToken)}`
+    );
   } catch (err) {
     console.error('[GitHub OAuth Error]', err.message);
     return res.redirect(
