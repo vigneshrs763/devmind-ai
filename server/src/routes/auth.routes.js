@@ -14,13 +14,18 @@ const router = Router();
 
 router.post('/register', requireDatabase, async (req, res, next) => {
   try {
-    const { name, email, password } = req.body || {};
+    const { name, email, password, githubUsername = '' } = req.body || {};
 
     if (!name?.trim() || !email?.trim() || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required.' });
     }
     if (String(password).length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    }
+
+    const cleanGithub = String(githubUsername || '').trim().replace(/^@/, '');
+    if (cleanGithub && !/^[a-zA-Z0-9-]+$/.test(cleanGithub)) {
+      return res.status(400).json({ error: 'GitHub username can only contain letters, numbers, and hyphens.' });
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
@@ -34,6 +39,7 @@ router.post('/register', requireDatabase, async (req, res, next) => {
       name: String(name).trim(),
       email: normalizedEmail,
       passwordHash,
+      githubUsername: cleanGithub,
     });
 
     await seedUserWorkspace(user._id);

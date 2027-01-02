@@ -13,6 +13,7 @@ import {
   Search,
   RefreshCw,
   Activity,
+  Unlink,
 } from 'lucide-react';
 import { PageTransition } from '../../components/common/PageTransition';
 import { Card } from '../../components/common/Card';
@@ -23,7 +24,7 @@ import { RepoCard } from '../../components/dashboard/RepoCard';
 import { ContributionHeatmap } from '../../components/charts/ContributionHeatmap';
 import { LanguageDonutChart } from '../../components/charts/LanguageDonutChart';
 import { ActivityAreaChart } from '../../components/charts/ActivityAreaChart';
-import { DEFAULT_GITHUB_USERNAME, fetchGitHubIntelligence } from '../../services/githubService';
+import { fetchGitHubIntelligence } from '../../services/githubService';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { getInitials } from '../../utils/cn';
@@ -32,26 +33,40 @@ export default function GitHubIntelligencePage() {
   const { user, isAuthenticated, backendStatus, updateProfile } = useAuth();
   const { showToast } = useToast();
 
-  const initialUsername = user?.githubUsername || DEFAULT_GITHUB_USERNAME;
-  const [usernameInput, setUsernameInput] = useState(initialUsername);
-  const [activeUsername, setActiveUsername] = useState(initialUsername);
+  const savedUsername = user?.githubUsername || '';
+  const [usernameInput, setUsernameInput] = useState(savedUsername);
+  const [activeUsername, setActiveUsername] = useState(savedUsername);
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState('');
   const [langFilter, setLangFilter] = useState('All');
 
+  // Keep synced when a different user logs in/out
+  useEffect(() => {
+    setUsernameInput(savedUsername);
+    setActiveUsername(savedUsername);
+    setLangFilter('All');
+    setFilter('');
+  }, [user?.id, savedUsername]);
+
   const loadGitHub = useCallback(
     async (targetUser, refresh = false) => {
+      if (!targetUser) {
+        setData(null);
+        setLoading(false);
+        setRefreshing(false);
+        return null;
+      }
       if (refresh) setRefreshing(true);
       else setLoading(true);
       const res = await fetchGitHubIntelligence(targetUser, { refresh });
       setData(res);
       setLoading(false);
       setRefreshing(false);
-      if (res.source === 'demo-fallback' && res.error) {
+      if (res.source === 'error' && res.error) {
         showToast({
-          title: 'GitHub live sync failed — showing preview',
+          title: `Could not load @${targetUser}`,
           description: res.error,
           type: 'error',
         });
@@ -68,20 +83,39 @@ export default function GitHubIntelligencePage() {
   const handleSyncUsername = async (e) => {
     e.preventDefault();
     const clean = usernameInput.trim().replace(/^@/, '');
-    if (!clean) return;
+    if (!clean) {
+      showToast({ title: 'Enter a GitHub username first', type: 'error' });
+      return;
+    }
+    if (!/^[a-zA-Z0-9-]+$/.test(clean)) {
+      showToast({ title: 'GitHub username can only contain letters, numbers, and hyphens', type: 'error' });
+      return;
+    }
     setActiveUsername(clean);
     setLangFilter('All');
     const res = await loadGitHub(clean, true);
-    if (res.source === 'github-live-api') {
+    if (res?.source === 'github-live-api') {
       if (isAuthenticated && backendStatus.dbConnected) {
         await updateProfile({ githubUsername: clean }).catch(() => {});
       }
       showToast({
-        title: `Synced @${clean} from GitHub`,
-        description: `${res.profile.publicRepos} public repositories loaded.`,
+        title: `Linked @${clean}`,
+        description: isAuthenticated
+          ? `${res.profile.publicRepos} public repositories synced & saved to your account.`
+          : `${res.profile.publicRepos} public repositories loaded.`,
         type: 'success',
       });
     }
+  };
+
+  const handleDisconnect = async () => {
+    if (isAuthenticated && backendStatus.dbConnected) {
+      await updateProfile({ githubUsername: '' }).catch(() => {});
+    }
+    setUsernameInput('');
+    setActiveUsername('');
+    setData(null);
+    showToast({ title: 'GitHub profile disconnected', type: 'info' });
   };
 
   if (loading && !data) {
@@ -96,6 +130,58 @@ export default function GitHubIntelligencePage() {
         </div>
         <Skeleton className="h-72 w-full" />
       </div>
+    );
+  }
+
+  // Empty state: user has NOT connected their own GitHub username yet
+  if (!activeUsername || !data || !data.profile) {
+    return (
+      <PageTransition className="space-y-6">
+        <div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <h1 className="text-2xl font-bold tracking-tight text-white">GitHub Intelligence</h1>
+            <Badge tone="amber">Not Connected</Badge>
+          </div>
+          <p className="text-sm text-slate-400">
+            Connect your own GitHub username to pull your live repositories, stars, languages, and activity.
+          </p>
+        </div>
+
+        <Card className="max-w-xl mx-auto text-center py-12 px-6 sm:px-10 space-y-5">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl accent-gradient-bg shadow-glow">
+            <Github className="h-7 w-7 text-white" />
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-white">Connect Your GitHub Profile</h2>
+            <p className="mt-2 text-sm text-slate-400 leading-relaxed">
+              Enter your GitHub username below. Once synced, it saves to{' '}
+              <span className="text-white font-medium">{isAuthenticated ? user.email : 'your workspace'}</span>{' '}
+              so your dashboard always shows <strong>your</strong> repositories.
+            </p>
+          </div>
+
+          <form onSubmit={handleSyncUsername} className="flex flex-col sm:flex-row gap-2.5 max-w-md mx-auto pt-2">
+            <div className="relative flex-1">
+              <Github className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+              <input
+                type="text"
+                value={usernameInput}
+                onChange={(e) => setUsernameInput(e.target.value)}
+                placeholder="Enter your GitHub username"
+                className="w-full h-11 rounded-xl border border-white/10 bg-[#0B0F1A] pl-10 pr-3 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]/20"
+              />
+            </div>
+            <Button type="submit" loading={refreshing} className="h-11 px-5">
+              <RefreshCw className="h-4 w-4" />
+              Connect
+            </Button>
+          </form>
+
+          {data?.error && (
+            <p className="text-xs text-rose-400">{data.error}</p>
+          )}
+        </Card>
+      </PageTransition>
     );
   }
 
@@ -135,7 +221,7 @@ export default function GitHubIntelligencePage() {
           <div className="flex flex-wrap items-center gap-2 mb-1.5">
             <h1 className="text-2xl font-bold tracking-tight text-white">GitHub Intelligence</h1>
             <Badge tone={isLive ? 'emerald' : 'amber'}>
-              {isLive ? 'GitHub Live API' : 'Fallback Preview'}
+              {isLive ? `Live • @${profile.username}` : 'Preview'}
             </Badge>
             {syncedAt && (
               <span className="text-[11px] font-mono text-slate-500">
@@ -144,7 +230,7 @@ export default function GitHubIntelligencePage() {
             )}
           </div>
           <p className="text-sm text-slate-400">
-            Live public repositories, stars, forks, language breakdown, and activity from GitHub REST API.
+            Live public repositories, stars, forks, language breakdown, and activity for @{profile.username}.
           </p>
         </div>
 
@@ -156,12 +242,15 @@ export default function GitHubIntelligencePage() {
               value={usernameInput}
               onChange={(e) => setUsernameInput(e.target.value)}
               placeholder="GitHub username"
-              className="h-9 w-48 rounded-xl border border-white/10 bg-[#101522] pl-9 pr-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
+              className="h-9 w-44 rounded-xl border border-white/10 bg-[#101522] pl-9 pr-3 text-xs font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
             />
           </div>
           <Button type="submit" size="sm" loading={refreshing}>
             <RefreshCw className="h-3.5 w-3.5" />
-            Sync GitHub
+            Sync
+          </Button>
+          <Button variant="ghost" size="sm" onClick={handleDisconnect} title="Disconnect GitHub">
+            <Unlink className="h-3.5 w-3.5" />
           </Button>
         </form>
       </div>
@@ -265,9 +354,7 @@ export default function GitHubIntelligencePage() {
           <div>
             <h3 className="text-base font-semibold text-white">{chartTitle}</h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              {isLive
-                ? `Computed directly from GitHub public data for @${profile.username}`
-                : 'Preview activity trend'}
+              Computed directly from GitHub public data for @{profile.username}
             </p>
           </div>
           <ActivityAreaChart data={chartData} dataKey="commits" xKey="month" color="#06B6D4" height={220} />

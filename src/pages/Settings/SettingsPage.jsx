@@ -41,6 +41,7 @@ export default function SettingsPage() {
     email: user.email || '',
     location: user.location || '',
     bio: user.bio || '',
+    githubUsername: user.githubUsername || '',
   });
 
   const [prefs, setPrefs] = useState({
@@ -215,35 +216,80 @@ export default function SettingsPage() {
                 <div>
                   <h2 className="text-base font-semibold text-white">GitHub Connection</h2>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Connect GitHub OAuth through your server-side Express proxy
+                    Link your own GitHub username so Dashboard and GitHub Intelligence show your repositories
                   </p>
                 </div>
-                <Badge tone="amber">Not Connected</Badge>
+                <Badge tone={user?.githubUsername ? 'emerald' : 'amber'}>
+                  {user?.githubUsername ? `@${user.githubUsername}` : 'Not Linked'}
+                </Badge>
               </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const clean = form.githubUsername.trim().replace(/^@/, '');
+                  if (clean && !/^[a-zA-Z0-9-]+$/.test(clean)) {
+                    showToast({ title: 'Invalid GitHub username format', type: 'error' });
+                    return;
+                  }
+                  try {
+                    const result = await updateProfile({ githubUsername: clean });
+                    setForm((prev) => ({ ...prev, githubUsername: clean }));
+                    showToast({
+                      title: clean ? `Linked @${clean}` : 'GitHub profile unlinked',
+                      description: result?.savedToDb
+                        ? 'Saved to your MongoDB account.'
+                        : 'Updated in local session.',
+                      type: 'success',
+                    });
+                  } catch (err) {
+                    showToast({ title: 'Failed to update GitHub username', description: err.message, type: 'error' });
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                    Your GitHub Username
+                  </label>
+                  <input
+                    type="text"
+                    value={form.githubUsername}
+                    onChange={(e) => setForm({ ...form, githubUsername: e.target.value })}
+                    placeholder="e.g., octocat"
+                    className="w-full h-10 rounded-xl border border-white/10 bg-[#0B0F1A] px-3 text-sm font-mono text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="submit">
+                    <Github className="h-4 w-4" />
+                    Save GitHub Profile
+                  </Button>
+                  {user?.githubUsername && (
+                    <Button
+                      variant="ghost"
+                      onClick={async () => {
+                        await updateProfile({ githubUsername: '' });
+                        setForm((prev) => ({ ...prev, githubUsername: '' }));
+                        showToast({ title: 'GitHub profile unlinked', type: 'info' });
+                      }}
+                    >
+                      Disconnect
+                    </Button>
+                  )}
+                </div>
+              </form>
 
               <div className="rounded-xl border border-white/[0.08] bg-[#0B0F1A] p-4 flex items-start gap-3">
                 <Github className="h-5 w-5 text-slate-300 mt-0.5 shrink-0" />
                 <div className="space-y-1 text-xs">
-                  <p className="text-white font-medium">OAuth Entry Route</p>
+                  <p className="text-white font-medium">Future OAuth Entry Route</p>
                   <p className="font-mono text-cyan-300 break-all">{getGitHubOAuthUrl()}</p>
                   <p className="text-slate-400 leading-relaxed pt-1">
-                    Keep client secrets and personal access tokens strictly on the backend server. Never expose them in Vite environment variables.
+                    Public profile, repositories, languages, and events sync automatically once you save your username. OAuth credentials remain server-side only.
                   </p>
                 </div>
               </div>
-
-              <Button
-                onClick={() =>
-                  showToast({
-                    title: 'Backend OAuth Required',
-                    description: 'Deploy your Node.js/Express GitHub OAuth route to complete connection.',
-                    type: 'info',
-                  })
-                }
-              >
-                <Github className="h-4 w-4" />
-                Connect GitHub Account
-              </Button>
             </Card>
           )}
 

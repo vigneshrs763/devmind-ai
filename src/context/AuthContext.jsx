@@ -66,10 +66,10 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const register = async ({ name, email, password }) => {
+  const register = async ({ name, email, password, githubUsername = '' }) => {
     const data = await apiRequest(API_ENDPOINTS.auth.register, {
       method: 'POST',
-      body: JSON.stringify({ name, email, password }),
+      body: JSON.stringify({ name, email, password, githubUsername }),
     });
     setAuthToken(data.token);
     setUser(data.user);

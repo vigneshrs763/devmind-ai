@@ -8,11 +8,36 @@ import {
 } from '../data/demoData';
 import { API_ENDPOINTS, apiRequest } from './apiClient';
 
-export const DEFAULT_GITHUB_USERNAME = 'vigneshrs763';
+// Fetches real GitHub REST API data for the signed-in user's own GitHub username.
+// Never falls back to another person's real GitHub account.
+export async function fetchGitHubIntelligence(username, { refresh = false, allowDemo = false } = {}) {
+  const clean = String(username || '').trim().replace(/^@/, '');
 
-// Fetches real GitHub REST API data via our Express proxy (/api/github/intelligence).
-export async function fetchGitHubIntelligence(username = DEFAULT_GITHUB_USERNAME, { refresh = false } = {}) {
-  const clean = (username || DEFAULT_GITHUB_USERNAME).trim();
+  if (!clean) {
+    if (allowDemo) {
+      return {
+        source: 'demo-data',
+        profile: GITHUB_PROFILE_DEMO,
+        repositories: DEMO_REPOSITORIES,
+        languages: LANGUAGE_BREAKDOWN,
+        weeklyActivity: WEEKLY_ACTIVITY_DATA,
+        monthlyCommits: MONTHLY_COMMIT_TREND,
+        heatmap: generateContributionHeatmap(26),
+        recentEvents: [],
+      };
+    }
+    return {
+      source: 'not-connected',
+      profile: null,
+      repositories: [],
+      languages: [],
+      weeklyActivity: [],
+      monthlyCommits: [],
+      heatmap: [],
+      recentEvents: [],
+    };
+  }
+
   try {
     const query = new URLSearchParams({ username: clean });
     if (refresh) query.set('refresh', 'true');
@@ -20,14 +45,14 @@ export async function fetchGitHubIntelligence(username = DEFAULT_GITHUB_USERNAME
     return data;
   } catch (err) {
     return {
-      source: 'demo-fallback',
+      source: 'error',
       error: err.message,
-      profile: GITHUB_PROFILE_DEMO,
-      repositories: DEMO_REPOSITORIES,
-      languages: LANGUAGE_BREAKDOWN,
-      weeklyActivity: WEEKLY_ACTIVITY_DATA,
-      monthlyCommits: MONTHLY_COMMIT_TREND,
-      heatmap: generateContributionHeatmap(26),
+      profile: null,
+      repositories: [],
+      languages: [],
+      weeklyActivity: [],
+      monthlyCommits: [],
+      heatmap: [],
       recentEvents: [],
     };
   }

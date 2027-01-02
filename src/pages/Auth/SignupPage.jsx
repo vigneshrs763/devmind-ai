@@ -13,6 +13,7 @@ export default function SignupPage() {
 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [githubUsername, setGithubUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -29,6 +30,9 @@ export default function SignupPage() {
     if (!password) next.password = 'Password is required.';
     else if (password.length < 8) next.password = 'Use at least 8 characters.';
     if (confirmPassword !== password) next.confirmPassword = 'Passwords do not match.';
+    if (githubUsername.trim() && !/^[a-zA-Z0-9-]+$/.test(githubUsername.trim().replace(/^@/, ''))) {
+      next.githubUsername = 'Use only letters, numbers, and hyphens.';
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -39,7 +43,12 @@ export default function SignupPage() {
     if (!validate()) return;
     setSubmitting(true);
     try {
-      await register({ name: name.trim(), email: email.trim(), password });
+      await register({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        githubUsername: githubUsername.trim().replace(/^@/, ''),
+      });
       showToast({
         title: 'Account created in MongoDB!',
         description: 'Starter tasks, goals, reports, and chat session initialized.',
@@ -131,6 +140,23 @@ export default function SignupPage() {
             />
           </div>
           {errors.email && <p className="mt-1 text-xs text-rose-400">{errors.email}</p>}
+        </div>
+
+        <div>
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">
+            GitHub username <span className="text-slate-500">(optional)</span>
+          </label>
+          <div className="relative">
+            <Github className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-500" />
+            <input
+              type="text"
+              value={githubUsername}
+              onChange={(e) => setGithubUsername(e.target.value)}
+              placeholder="your-github-username"
+              className="w-full h-10 rounded-xl border border-white/10 bg-[#0B0F1A] pl-10 pr-3 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-[var(--accent-primary)] focus:ring-2 focus:ring-[var(--accent-primary)]/20"
+            />
+          </div>
+          {errors.githubUsername && <p className="mt-1 text-xs text-rose-400">{errors.githubUsername}</p>}
         </div>
 
         <div>

@@ -171,9 +171,12 @@ function buildEventAnalytics(events = []) {
 
 router.get('/intelligence', async (req, res, next) => {
   try {
-    const rawUser = String(req.query.username || process.env.DEFAULT_GITHUB_USERNAME || 'vigneshrs763').trim();
+    const rawUser = String(req.query.username || '').trim().replace(/^@/, '');
     const forceRefresh = req.query.refresh === 'true';
 
+    if (!rawUser) {
+      return res.status(400).json({ error: 'GitHub username is required.' });
+    }
     if (!/^[a-zA-Z0-9-]+$/.test(rawUser)) {
       return res.status(400).json({ error: 'Invalid GitHub username format.' });
     }
